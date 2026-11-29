@@ -93,12 +93,14 @@ create table if not exists public.products (
   category text not null,
   description text,
   price text default 'Custom Quote',
+  mrp text default null,
   image_url text not null,
   images text[] default '{}',
   created_at timestamp with time zone default timezone('utc'::text, now()) not null
 );
 
 alter table public.products add column if not exists images text[] default '{}';
+alter table public.products add column if not exists mrp text default null;
 
 
 

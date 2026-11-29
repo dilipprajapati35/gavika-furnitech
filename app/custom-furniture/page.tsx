@@ -513,7 +513,7 @@ function CustomFurnitureContent() {
               Custom Furniture
             </a>
 
-            <a href="/#process" className="hover:text-[#8b6f47]">
+            <a href="/about" className="hover:text-[#8b6f47]">
               About
             </a>
 
@@ -586,7 +586,7 @@ function CustomFurnitureContent() {
               </a>
 
               <a
-                href="/#process"
+                href="/about"
                 onClick={() => setMobileMenuOpen(false)}
                 className="hover:text-[#8b6f47]"
               >

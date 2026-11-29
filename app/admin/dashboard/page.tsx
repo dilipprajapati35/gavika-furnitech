@@ -8,8 +8,10 @@ import {
   formatBytes,
 } from "@/utils/image-compression";
 import {
+  calculateDiscount,
   deleteProductImagesFromStorage,
   extractProductImages,
+  formatPrice,
 } from "@/utils/product-images";
 import { createEphemeralClient, supabase } from "@/utils/supabase/client";
 import Link from "next/link";
@@ -90,6 +92,7 @@ type CatalogueProduct = {
   category: string;
   description: string | null;
   price: string;
+  mrp?: string | null;
   image_url: string;
   images?: string[] | null;
   created_at?: string;
@@ -238,27 +241,8 @@ function AdminProductCard({
     setImageError(false);
   }, [activeImageIndex, currentImageUrl]);
 
-  const formatPrice = (raw: string | null | undefined) => {
-    if (!raw) return { text: "Price on request", isBadge: true };
-    const trimmed = raw.trim();
-    if (!trimmed) return { text: "Price on request", isBadge: true };
-    if (trimmed.toLowerCase().includes("coming soon")) {
-      return { text: "Coming Soon", isBadge: true };
-    }
-    if (trimmed.startsWith("₹")) {
-      return { text: trimmed, isBadge: false };
-    }
-    const cleanNum = trimmed.replace(/[^\d.]/g, "");
-    if (cleanNum && !isNaN(Number(cleanNum))) {
-      return {
-        text: `₹${Number(cleanNum).toLocaleString("en-IN")}`,
-        isBadge: false,
-      };
-    }
-    return { text: trimmed, isBadge: true };
-  };
-
   const priceData = formatPrice(product.price);
+  const discountData = calculateDiscount(product.price, product.mrp);
 
   return (
     <div className="group rounded-2xl bg-white border border-[#e7dccd] hover:border-[#b8956e] overflow-hidden shadow-xs hover:shadow-lg transition-all duration-300 flex flex-col justify-between">
@@ -391,12 +375,25 @@ function AdminProductCard({
                 ✨ {priceData.text}
               </span>
             ) : (
-              <span className="text-xl font-serif font-bold text-[#3d281c] tracking-tight">
-                {priceData.text}
-              </span>
+              <div className="flex items-baseline gap-2 flex-wrap">
+                <span className="text-xl font-serif font-bold text-[#3d281c] tracking-tight">
+                  {priceData.text}
+                </span>
+
+                {discountData.hasDiscount && (
+                  <>
+                    <span className="text-xs text-stone-400 line-through font-normal">
+                      {discountData.formattedMrp}
+                    </span>
+                    <span className="text-[11px] font-semibold text-[#8b5e3c] bg-[#fbf5ed] border border-[#e7dccd] px-2 py-0.5 rounded-md shadow-2xs">
+                      {discountData.percent}% off
+                    </span>
+                  </>
+                )}
+              </div>
             )}
 
-            <span className="text-[11px] font-mono text-gray-400 bg-gray-50 px-2 py-0.5 rounded border border-gray-100">
+            <span className="text-[11px] font-mono text-gray-400 bg-gray-50 px-2 py-0.5 rounded border border-gray-100 shrink-0">
               #{product.id.slice(0, 6)}
             </span>
           </div>
@@ -422,30 +419,12 @@ function AdminProductCard({
         <button
           type="button"
           onClick={() => onView(activeImageIndex)}
-          className="inline-flex items-center justify-center gap-1 py-2 px-3 rounded-xl text-xs font-semibold text-[#3d281c] bg-white hover:bg-[#f5efe6] border border-[#d8c7b3] transition duration-150 active:scale-98 shadow-2xs"
+          className="inline-flex items-center justify-center gap-1 py-2 px-3.5 rounded-xl text-xs font-semibold text-[#3d281c] bg-white hover:bg-[#f5efe6] border border-[#d8c7b3] transition duration-150 active:scale-98 shadow-2xs"
           title="View product details and gallery"
         >
           <span>🔍</span>
           <span>View</span>
         </button>
-
-        {onShare && (
-          <button
-            type="button"
-            onClick={onShare}
-            className="inline-flex items-center justify-center p-2 rounded-xl text-xs font-semibold text-[#5a3927] bg-white hover:bg-[#f5efe6] border border-[#d8c7b3] transition duration-150 active:scale-98 shadow-2xs cursor-pointer"
-            title="Share product link / WhatsApp"
-            aria-label="Share"
-          >
-            <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <circle cx="18" cy="5" r="3" />
-              <circle cx="6" cy="12" r="3" />
-              <circle cx="18" cy="19" r="3" />
-              <line x1="8.59" y1="13.51" x2="15.42" y2="17.49" />
-              <line x1="15.41" y1="6.51" x2="8.59" y2="10.49" />
-            </svg>
-          </button>
-        )}
 
         <button
           type="button"
@@ -635,6 +614,7 @@ export default function AdminDashboard() {
     category: "",
     description: "",
     price: "",
+    mrp: "",
     images: [] as EditProductImageItem[],
   });
 
@@ -655,6 +635,7 @@ export default function AdminDashboard() {
     category: "",
     description: "",
     price: "Custom Quote",
+    mrp: "",
     image_files: [] as File[],
     image_previews: [] as string[],
     image_stats: [] as { originalSize: number; compressedSize: number; savedPercentage: number }[],
@@ -1122,7 +1103,19 @@ export default function AdminDashboard() {
       if (prodErr) {
         console.error("Error loading products:", prodErr.message);
       } else if (data) {
-        setProductsList(data);
+        setProductsList(
+          data.map((p) => {
+            const rawPrice = p.price || "Custom Quote";
+            const priceParts = rawPrice.split("|||");
+            const cleanPrice = priceParts[0].trim();
+            const embeddedMrp = priceParts[1]?.trim() || null;
+            return {
+              ...p,
+              price: cleanPrice,
+              mrp: p.mrp || embeddedMrp || null,
+            };
+          })
+        );
       }
     } catch (err) {
       console.error("Error loading products:", err);
@@ -1999,11 +1992,16 @@ export default function AdminDashboard() {
         uploadedUrls.push(publicUrlData.publicUrl);
       }
 
-      const productPayload = {
+      const cleanPrice = productForm.price.trim() || "Custom Quote";
+      const cleanMrp = productForm.mrp.trim() || null;
+      const combinedPrice = cleanMrp ? `${cleanPrice}|||${cleanMrp}` : cleanPrice;
+
+      const productPayload: any = {
         name: productForm.name.trim(),
         category: productForm.category,
         description: productForm.description.trim() || null,
-        price: productForm.price.trim() || "Custom Quote",
+        price: combinedPrice,
+        mrp: cleanMrp,
         image_url: uploadedUrls[0],
         images: uploadedUrls,
       };
@@ -2014,12 +2012,23 @@ export default function AdminDashboard() {
         .select()
         .single();
 
+      if (insertError && insertError.message?.toLowerCase().includes("mrp")) {
+        delete productPayload.mrp;
+        const retryRes = await supabase
+          .from("products")
+          .insert(productPayload)
+          .select()
+          .single();
+        data = retryRes.data;
+        insertError = retryRes.error;
+      }
+
       if (insertError && insertError.message?.toLowerCase().includes("images")) {
-        const fallbackPayload = {
+        const fallbackPayload: any = {
           name: productForm.name.trim(),
           category: productForm.category,
           description: productForm.description.trim() || null,
-          price: productForm.price.trim() || "Custom Quote",
+          price: combinedPrice,
           image_url: uploadedUrls.join("|||"),
         };
         const fallbackRes = await supabase
@@ -2036,12 +2045,20 @@ export default function AdminDashboard() {
       }
 
       if (data) {
-        setProductsList((prev) => [data, ...prev]);
+        setProductsList((prev) => [
+          {
+            ...data,
+            price: cleanPrice,
+            mrp: cleanMrp,
+          },
+          ...prev,
+        ]);
         setProductForm({
           name: "",
           category: furnitureTypesList[0]?.name || "",
           description: "",
           price: "Custom Quote",
+          mrp: "",
           image_files: [],
           image_previews: [],
           image_stats: [],
@@ -2181,12 +2198,17 @@ export default function AdminDashboard() {
 
   function openEditProduct(product: CatalogueProduct) {
     const existingImgs = extractProductImages(product);
+    const discountInfo = calculateDiscount(product.price, product.mrp);
+    const initialMrp =
+      product.mrp || (discountInfo.hasDiscount ? discountInfo.formattedMrp : "");
+
     setEditingProduct(product);
     setEditForm({
       name: product.name,
       category: product.category,
       description: product.description || "",
       price: product.price,
+      mrp: initialMrp,
       images: existingImgs.map((url, i) => ({
         id: `existing-${i}-${url}`,
         type: "existing" as const,
@@ -2202,6 +2224,7 @@ export default function AdminDashboard() {
       category: "",
       description: "",
       price: "",
+      mrp: "",
       images: [],
     });
     setEditDragIndex(null);
@@ -2262,11 +2285,16 @@ export default function AdminDashboard() {
         }
       }
 
-      const updatePayload = {
+      const cleanPrice = editForm.price.trim() || "Custom Quote";
+      const cleanMrp = editForm.mrp.trim() || null;
+      const combinedPrice = cleanMrp ? `${cleanPrice}|||${cleanMrp}` : cleanPrice;
+
+      const updatePayload: any = {
         name: editForm.name.trim(),
         category: editForm.category.trim(),
         description: editForm.description.trim() || null,
-        price: editForm.price.trim() || "Custom Quote",
+        price: combinedPrice,
+        mrp: cleanMrp,
         image_url: allUrls[0] || "",
         images: allUrls,
       };
@@ -2278,20 +2306,46 @@ export default function AdminDashboard() {
         .select()
         .single();
 
+      if (updateError && updateError.message?.toLowerCase().includes("mrp")) {
+        delete updatePayload.mrp;
+        const retryRes = await supabase
+          .from("products")
+          .update(updatePayload)
+          .eq("id", editingProduct.id)
+          .select()
+          .single();
+        data = retryRes.data;
+        updateError = retryRes.error;
+      }
+
       if (updateError && updateError.message?.toLowerCase().includes("images")) {
-        const fallbackPayload = {
+        const fallbackPayload: any = {
           name: editForm.name.trim(),
           category: editForm.category.trim(),
           description: editForm.description.trim() || null,
-          price: editForm.price.trim() || "Custom Quote",
+          price: combinedPrice,
           image_url: allUrls.join("|||"),
         };
-        const fallbackRes = await supabase
+        if (cleanMrp) {
+          fallbackPayload.mrp = cleanMrp;
+        }
+        let fallbackRes = await supabase
           .from("products")
           .update(fallbackPayload)
           .eq("id", editingProduct.id)
           .select()
           .single();
+
+        if (fallbackRes.error && fallbackRes.error.message?.toLowerCase().includes("mrp")) {
+          delete fallbackPayload.mrp;
+          fallbackRes = await supabase
+            .from("products")
+            .update(fallbackPayload)
+            .eq("id", editingProduct.id)
+            .select()
+            .single();
+        }
+
         data = fallbackRes.data;
         updateError = fallbackRes.error;
       }
@@ -2307,7 +2361,15 @@ export default function AdminDashboard() {
         }
 
         setProductsList((prev) =>
-          prev.map((p) => (p.id === data.id ? data : p))
+          prev.map((p) =>
+            p.id === data.id
+              ? {
+                  ...data,
+                  price: cleanPrice,
+                  mrp: cleanMrp,
+                }
+              : p
+          )
         );
         closeEditProduct();
         setProductFeedback({
@@ -2958,7 +3020,7 @@ export default function AdminDashboard() {
               Custom Furniture
             </Link>
 
-            <Link href="/#process" className="hover:text-[#8b6f47] transition">
+            <Link href="/about" className="hover:text-[#8b6f47] transition">
               About
             </Link>
 
@@ -3019,7 +3081,7 @@ export default function AdminDashboard() {
               </Link>
 
               <Link
-                href="/#process"
+                href="/about"
                 onClick={() => setMobileMenuOpen(false)}
                 className="hover:text-[#8b6f47]"
               >
@@ -3169,7 +3231,7 @@ export default function AdminDashboard() {
               </h3>
 
               <form onSubmit={handleAddProduct} className="space-y-5">
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                   {/* Name */}
                   <div>
                     <label className="block text-sm font-medium text-gray-700 mb-1">
@@ -3193,7 +3255,6 @@ export default function AdminDashboard() {
                       <label className="block text-sm font-medium text-gray-700">
                         Category (Master) *
                       </label>
-
                     </div>
                     <select
                       required
@@ -3220,10 +3281,10 @@ export default function AdminDashboard() {
                     </select>
                   </div>
 
-                  {/* Price */}
+                  {/* Selling Price */}
                   <div>
                     <label className="block text-sm font-medium text-gray-700 mb-1">
-                      Display Price
+                      Selling Price
                     </label>
                     <input
                       type="text"
@@ -3231,11 +3292,43 @@ export default function AdminDashboard() {
                       onChange={(e) =>
                         setProductForm((prev) => ({ ...prev, price: e.target.value }))
                       }
-                      placeholder="Custom Quote or ₹35,000"
+                      placeholder="e.g. ₹24,999 or 24999"
                       className="w-full rounded-lg border border-gray-300 bg-white text-gray-900 placeholder:text-gray-400 px-4 py-2.5 text-sm outline-none focus:border-[#7a5235]"
                     />
+                    <p className="text-[11px] text-gray-400 mt-0.5">Price customer actually pays</p>
+                  </div>
+
+                  {/* MRP (Original Price) */}
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-1">
+                      MRP (Original Price)
+                    </label>
+                    <input
+                      type="text"
+                      value={productForm.mrp}
+                      onChange={(e) =>
+                        setProductForm((prev) => ({ ...prev, mrp: e.target.value }))
+                      }
+                      placeholder="e.g. ₹31,999 or 31999"
+                      className="w-full rounded-lg border border-gray-300 bg-white text-gray-900 placeholder:text-gray-400 px-4 py-2.5 text-sm outline-none focus:border-[#7a5235]"
+                    />
+                    <p className="text-[11px] text-gray-400 mt-0.5">Shown with strikethrough (optional)</p>
                   </div>
                 </div>
+
+                {/* Live Discount Calculator Preview */}
+                {(() => {
+                  const discount = calculateDiscount(productForm.price, productForm.mrp);
+                  if (!discount.hasDiscount) return null;
+                  return (
+                    <div className="flex items-center gap-2 p-3 rounded-xl bg-[#fbf5ed] border border-[#e7dccd] text-xs font-semibold text-[#8b5e3c]">
+                      <span>🏷️</span>
+                      <span>
+                        Discount Preview: <strong className="text-emerald-700">{discount.percent}% OFF</strong> • Customer saves {discount.formattedSavings} (Selling Price: {discount.formattedPrice} | MRP: {discount.formattedMrp})
+                      </span>
+                    </div>
+                  );
+                })()}
 
                 {/* Description */}
                 <div>
@@ -5637,13 +5730,12 @@ export default function AdminDashboard() {
                 />
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
                 <div>
                   <div className="flex items-center justify-between mb-1">
                     <label className="block text-sm font-medium text-gray-700">
                       Category (Master) *
                     </label>
-
                   </div>
                   <select
                     required
@@ -5673,7 +5765,7 @@ export default function AdminDashboard() {
 
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1">
-                    Display Price
+                    Selling Price
                   </label>
                   <input
                     type="text"
@@ -5681,10 +5773,42 @@ export default function AdminDashboard() {
                     onChange={(e) =>
                       setEditForm((prev) => ({ ...prev, price: e.target.value }))
                     }
+                    placeholder="e.g. ₹24,999"
                     className="w-full rounded-lg border border-gray-300 bg-white text-gray-900 placeholder:text-gray-400 px-4 py-2.5 text-sm outline-none focus:border-[#7a5235]"
                   />
+                  <p className="text-[11px] text-gray-400 mt-0.5">Price customer pays</p>
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">
+                    MRP (Original Price)
+                  </label>
+                  <input
+                    type="text"
+                    value={editForm.mrp}
+                    onChange={(e) =>
+                      setEditForm((prev) => ({ ...prev, mrp: e.target.value }))
+                    }
+                    placeholder="e.g. ₹31,999"
+                    className="w-full rounded-lg border border-gray-300 bg-white text-gray-900 placeholder:text-gray-400 px-4 py-2.5 text-sm outline-none focus:border-[#7a5235]"
+                  />
+                  <p className="text-[11px] text-gray-400 mt-0.5">Strikethrough price</p>
                 </div>
               </div>
+
+              {/* Edit live discount preview badge */}
+              {(() => {
+                const editDiscount = calculateDiscount(editForm.price, editForm.mrp);
+                if (!editDiscount.hasDiscount) return null;
+                return (
+                  <div className="flex items-center gap-2 p-3 rounded-xl bg-[#fbf5ed] border border-[#e7dccd] text-xs font-semibold text-[#8b5e3c]">
+                    <span>🏷️</span>
+                    <span>
+                      Discount Preview: <strong className="text-emerald-700">{editDiscount.percent}% OFF</strong> • Customer saves {editDiscount.formattedSavings} (Selling: {editDiscount.formattedPrice} | MRP: {editDiscount.formattedMrp})
+                    </span>
+                  </div>
+                );
+              })()}
 
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">
@@ -7219,13 +7343,30 @@ export default function AdminDashboard() {
             {/* Modal Footer with Product Details & Action Buttons */}
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 border-t border-white/10 bg-[#1c1917] px-4 py-3 sm:px-6 sm:py-4">
               <div className="text-left">
-                <div className="flex items-baseline gap-2">
+                <div className="flex items-baseline gap-2 flex-wrap">
                   <span className="text-[10px] sm:text-[11px] uppercase tracking-wider text-[#d8bd91] font-semibold">
                     Price:
                   </span>
                   <span className="text-sm sm:text-base font-bold text-white">
-                    {previewProduct.product.price}
+                    {formatPrice(previewProduct.product.price).text}
                   </span>
+                  {(() => {
+                    const discount = calculateDiscount(
+                      previewProduct.product.price,
+                      previewProduct.product.mrp
+                    );
+                    if (!discount.hasDiscount) return null;
+                    return (
+                      <>
+                        <span className="text-xs text-white/50 line-through">
+                          {discount.formattedMrp}
+                        </span>
+                        <span className="rounded-md bg-emerald-500/20 border border-emerald-500/40 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300">
+                          {discount.percent}% OFF
+                        </span>
+                      </>
+                    );
+                  })()}
                   <span className="text-xs text-white/40 font-mono ml-2">
                     ID: #{previewProduct.product.id.slice(0, 8)}
                   </span>

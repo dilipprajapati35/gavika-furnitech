@@ -582,7 +582,7 @@ export default function ProjectDetailsPage() {
               Custom Furniture
             </Link>
 
-            <Link href="/#process" className="hover:text-[#8b6f47] transition">
+            <Link href="/about" className="hover:text-[#8b6f47] transition">
               About
             </Link>
 
@@ -636,7 +636,7 @@ export default function ProjectDetailsPage() {
               </Link>
 
               <Link
-                href="/#process"
+                href="/about"
                 onClick={() => setMobileMenuOpen(false)}
                 className="hover:text-[#8b6f47]"
               >

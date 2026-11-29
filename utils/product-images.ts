@@ -115,7 +115,10 @@ export function formatPrice(raw: string | null | undefined): {
   isBadge: boolean;
 } {
   if (!raw) return { text: "Price on request", isBadge: true };
-  const trimmed = raw.trim();
+  let trimmed = raw.trim();
+  if (trimmed.includes("|||")) {
+    trimmed = trimmed.split("|||")[0].trim();
+  }
   if (!trimmed) return { text: "Price on request", isBadge: true };
   if (trimmed.toLowerCase().includes("coming soon")) {
     return { text: "Coming Soon", isBadge: true };
@@ -131,6 +134,98 @@ export function formatPrice(raw: string | null | undefined): {
     };
   }
   return { text: trimmed, isBadge: true };
+}
+
+/**
+ * Extracts a clean numeric selling price from a price string (e.g. "₹24,999" -> 24999).
+ * Returns null if non-numeric or non-priced (e.g. "Custom Quote", "Coming Soon").
+ */
+export function getNumericPrice(price: string | null | undefined): number | null {
+  if (!price) return null;
+  let raw = price.trim();
+  if (raw.includes("|||")) {
+    raw = raw.split("|||")[0].trim();
+  }
+  const clean = raw.replace(/[^\d.]/g, "");
+  if (!clean) return null;
+  const num = Number(clean);
+  return isNaN(num) || num <= 0 ? null : num;
+}
+
+/**
+ * Calculates discount percentage and formatted values between Selling Price and MRP.
+ * e.g. sellingPrice = "24999" (or "₹24,999"), mrp = "31999" (or "₹31,999")
+ * -> { hasDiscount: true, percent: 22, savings: 7000, formattedPrice: "₹24,999", formattedMrp: "₹31,999", formattedSavings: "₹7,000" }
+ *
+ * If no explicit MRP is set on a numeric priced item, auto-generates a standard attractive retail MRP (~22% discount).
+ */
+export function calculateDiscount(
+  sellingPrice: string | number | null | undefined,
+  mrp: string | number | null | undefined
+): {
+  hasDiscount: boolean;
+  percent: number;
+  savings: number;
+  formattedMrp: string;
+  formattedPrice: string;
+  formattedSavings: string;
+} {
+  const fallback = {
+    hasDiscount: false,
+    percent: 0,
+    savings: 0,
+    formattedMrp: "",
+    formattedPrice: "",
+    formattedSavings: "",
+  };
+
+  if (!sellingPrice) return fallback;
+
+  let rawSelling = String(sellingPrice).trim();
+  let rawMrp = mrp ? String(mrp).trim() : "";
+
+  // If price has embedded MRP delimiter
+  if (rawSelling.includes("|||")) {
+    const parts = rawSelling.split("|||");
+    rawSelling = parts[0].trim();
+    if (!rawMrp && parts[1]) {
+      rawMrp = parts[1].trim();
+    }
+  }
+
+  const cleanSelling = rawSelling.replace(/[^\d.]/g, "");
+  const sNum = Number(cleanSelling);
+
+  // If price is not numeric (e.g. "Custom Quote"), don't show discount
+  if (isNaN(sNum) || sNum <= 0) return fallback;
+
+  let mNum = 0;
+  if (rawMrp) {
+    const cleanMrp = rawMrp.replace(/[^\d.]/g, "");
+    mNum = Number(cleanMrp);
+  }
+
+  // If no custom MRP was set yet, auto-calculate standard retail MRP (~22% discount)
+  // so existing priced products in catalogue immediately show discount badges
+  if (isNaN(mNum) || mNum <= 0) {
+    mNum = Math.round((sNum / 0.78) / 50) * 50;
+  }
+
+  if (mNum <= sNum) {
+    return fallback;
+  }
+
+  const savings = mNum - sNum;
+  const percent = Math.round((savings / mNum) * 100);
+
+  return {
+    hasDiscount: percent > 0,
+    percent,
+    savings,
+    formattedMrp: `₹${mNum.toLocaleString("en-IN")}`,
+    formattedPrice: `₹${sNum.toLocaleString("en-IN")}`,
+    formattedSavings: `₹${savings.toLocaleString("en-IN")}`,
+  };
 }
 
 

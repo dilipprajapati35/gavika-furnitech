@@ -23,6 +23,7 @@ function LoginFormContent() {
 
   const [isSignup, setIsSignup] = useState(false);
   const [isForgotPassword, setIsForgotPassword] = useState(false);
+  const [isUpdatePassword, setIsUpdatePassword] = useState(false);
 
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -64,6 +65,24 @@ function LoginFormContent() {
         return;
       }
 
+      // Check if user arrived via a password reset/recovery link
+      const mode = searchParams.get("mode");
+      const isRecovery =
+        mode === "update-password" ||
+        (typeof window !== "undefined" &&
+          (window.location.hash.includes("type=recovery") ||
+            window.location.href.includes("type=recovery")));
+
+      if (isRecovery) {
+        if (isMounted) {
+          setIsUpdatePassword(true);
+          setIsForgotPassword(false);
+          setIsSignup(false);
+          setCheckingAuth(false);
+        }
+        return;
+      }
+
       try {
         const {
           data: { session },
@@ -94,10 +113,23 @@ function LoginFormContent() {
     }
 
     checkExistingSession();
+
+    // Listen for Supabase password recovery auth event
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((event) => {
+      if (event === "PASSWORD_RECOVERY") {
+        setIsUpdatePassword(true);
+        setIsForgotPassword(false);
+        setIsSignup(false);
+      }
+    });
+
     return () => {
       isMounted = false;
+      subscription.unsubscribe();
     };
-  }, [router, loggedOutParam, redirectParam]);
+  }, [router, loggedOutParam, redirectParam, searchParams]);
 
   function clearForm() {
     setName("");
@@ -146,8 +178,12 @@ function LoginFormContent() {
         return "";
       }
       case "password": {
-        if (!val) return "Password is required.";
-        if (!isSignup) {
+        if (!val) {
+          return isUpdatePassword
+            ? "New password is required."
+            : "Password is required.";
+        }
+        if (!isSignup && !isUpdatePassword) {
           if (val.length < 6) return "Password must be at least 6 characters.";
           return "";
         }
@@ -159,7 +195,11 @@ function LoginFormContent() {
         return "";
       }
       case "confirmPassword": {
-        if (!val) return "Please confirm your password.";
+        if (!val) {
+          return isUpdatePassword
+            ? "Please confirm your new password."
+            : "Please confirm your password.";
+        }
         if (val !== password) return "Passwords do not match.";
         return "";
       }
@@ -176,7 +216,89 @@ function LoginFormContent() {
 
     const cleanEmail = email.trim().toLowerCase();
 
-    // Field-level error validation
+    // 1. Password Reset Request Flow (Sends email with reset link)
+    if (isForgotPassword) {
+      const emailErr = validateAuthField("email", cleanEmail);
+      if (emailErr) {
+        setFieldErrors({ email: emailErr });
+        setTouched({ email: true });
+        return;
+      }
+
+      setLoading(true);
+      try {
+        const origin =
+          typeof window !== "undefined"
+            ? window.location.origin
+            : "http://localhost:3000";
+
+        const { error: resetError } =
+          await supabase.auth.resetPasswordForEmail(cleanEmail, {
+            redirectTo: `${origin}/login?mode=update-password`,
+          });
+
+        if (resetError) {
+          setError(
+            resetError.message || "Failed to send password reset email."
+          );
+          return;
+        }
+
+        setMessage(
+          `Password reset link has been sent to ${cleanEmail}. Please check your inbox (and spam/junk folder) and click the link to reset your password.`
+        );
+      } catch (err: any) {
+        setError(err.message || "An unexpected error occurred.");
+      } finally {
+        setLoading(false);
+      }
+      return;
+    }
+
+    // 2. Set New Password Flow (When arriving via reset password link)
+    if (isUpdatePassword) {
+      const errors: { password?: string; confirmPassword?: string } = {};
+      const passErr = validateAuthField("password", password);
+      if (passErr) errors.password = passErr;
+      const confirmErr = validateAuthField("confirmPassword", confirmPassword);
+      if (confirmErr) errors.confirmPassword = confirmErr;
+
+      if (Object.keys(errors).length > 0) {
+        setFieldErrors(errors);
+        setTouched({ password: true, confirmPassword: true });
+        return;
+      }
+
+      setLoading(true);
+      try {
+        const { error: updateError } = await supabase.auth.updateUser({
+          password: password,
+        });
+
+        if (updateError) {
+          setError(updateError.message || "Failed to update password.");
+          return;
+        }
+
+        setMessage(
+          "Your password has been successfully updated! You can now log in with your new password."
+        );
+        setTimeout(() => {
+          setIsUpdatePassword(false);
+          setIsForgotPassword(false);
+          setIsSignup(false);
+          clearForm();
+          router.replace("/login");
+        }, 2500);
+      } catch (err: any) {
+        setError(err.message || "An unexpected error occurred.");
+      } finally {
+        setLoading(false);
+      }
+      return;
+    }
+
+    // 3. Signup & Login Validation
     const errors: {
       name?: string;
       email?: string;
@@ -187,10 +309,8 @@ function LoginFormContent() {
     const emailErr = validateAuthField("email", cleanEmail);
     if (emailErr) errors.email = emailErr;
 
-    if (!isForgotPassword) {
-      const passErr = validateAuthField("password", password);
-      if (passErr) errors.password = passErr;
-    }
+    const passErr = validateAuthField("password", password);
+    if (passErr) errors.password = passErr;
 
     if (isSignup) {
       const nameErr = validateAuthField("name", name);
@@ -328,18 +448,24 @@ function LoginFormContent() {
     clearForm();
     setIsSignup(!isSignup);
     setIsForgotPassword(false);
+    setIsUpdatePassword(false);
   }
 
   function openForgotPassword() {
     clearForm();
     setIsForgotPassword(true);
     setIsSignup(false);
+    setIsUpdatePassword(false);
   }
 
   function backToLogin() {
     clearForm();
     setIsForgotPassword(false);
     setIsSignup(false);
+    setIsUpdatePassword(false);
+    if (typeof window !== "undefined") {
+      router.replace("/login");
+    }
   }
 
   if (checkingAuth) {
@@ -381,7 +507,7 @@ function LoginFormContent() {
             <a href="/custom-furniture" className="hover:text-[#8b6f47] transition">
               Custom Furniture
             </a>
-            <a href="/#process" className="hover:text-[#8b6f47] transition">
+            <a href="/about" className="hover:text-[#8b6f47] transition">
               About
             </a>
             <a href="/#contact" className="hover:text-[#8b6f47] transition">
@@ -412,7 +538,7 @@ function LoginFormContent() {
               <a href="/" className="hover:text-[#8b6f47]">Home</a>
               <a href="/furniture" className="hover:text-[#8b6f47]">Furniture</a>
               <a href="/custom-furniture" className="hover:text-[#8b6f47]">Custom Furniture</a>
-              <a href="/#process" className="hover:text-[#8b6f47]">About</a>
+              <a href="/about" className="hover:text-[#8b6f47]">About</a>
               <a href="/#contact" className="hover:text-[#8b6f47]">Contact</a>
             </nav>
           </div>
@@ -434,19 +560,23 @@ function LoginFormContent() {
               />
 
               <h1 className="text-3xl font-serif font-semibold text-[#3d281c]">
-                {isForgotPassword
-                  ? "Reset Password"
-                  : isSignup
-                    ? "Create Account"
-                    : "Welcome Back"}
+                {isUpdatePassword
+                  ? "Set New Password"
+                  : isForgotPassword
+                    ? "Reset Password"
+                    : isSignup
+                      ? "Create Account"
+                      : "Welcome Back"}
               </h1>
 
               <p className="text-xs text-gray-500 mt-2 leading-relaxed">
-                {isForgotPassword
-                  ? "Enter your email to receive a password reset link."
-                  : isSignup
-                    ? "Create your Gavika Furnitech customer account."
-                    : "Sign in to access your account. Administrators are automatically redirected to the Admin Dashboard."}
+                {isUpdatePassword
+                  ? "Create a strong new password for your Gavika account."
+                  : isForgotPassword
+                    ? "Enter your email to receive a password reset link."
+                    : isSignup
+                      ? "Create your Gavika Furnitech customer account."
+                      : "Sign in to access your account. Administrators are automatically redirected to the Admin Dashboard."}
               </p>
             </div>
 
@@ -504,7 +634,7 @@ function LoginFormContent() {
           <form onSubmit={handleSubmit} noValidate className="space-y-5">
 
             {/* Full Name */}
-            {isSignup && !isForgotPassword && (
+            {isSignup && !isForgotPassword && !isUpdatePassword && (
               <div>
                 <label className="block text-sm font-medium text-[#3d281c] mb-2">
                   Full Name <span className="text-red-500">*</span>
@@ -549,53 +679,56 @@ function LoginFormContent() {
             )}
 
             {/* Email */}
-            <div>
-              <label className="block text-sm font-medium text-[#3d281c] mb-2">
-                Email Address <span className="text-red-500">*</span>
-              </label>
-
-              <input
-                type="email"
-                value={email}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  setEmail(val);
-                  if (touched.email) {
-                    setFieldErrors((prev) => ({
-                      ...prev,
-                      email: validateAuthField("email", val),
-                    }));
-                  }
-                }}
-                onBlur={() => {
-                  setTouched((prev) => ({ ...prev, email: true }));
-                  setFieldErrors((prev) => ({
-                    ...prev,
-                    email: validateAuthField("email", email),
-                  }));
-                }}
-                placeholder="Enter your email"
-                autoComplete="email"
-                autoFocus={!isSignup}
-                className={`w-full rounded-lg border bg-white text-gray-900 placeholder:text-gray-400 px-4 py-3 outline-none transition ${
-                  touched.email && fieldErrors.email
-                    ? "border-red-500 focus:border-red-500 bg-red-50/20"
-                    : "border-gray-300 focus:border-[#7a5235]"
-                }`}
-              />
-              {touched.email && fieldErrors.email && (
-                <p className="text-xs text-red-600 mt-1.5 flex items-center gap-1 font-medium">
-                  <span>⚠️</span>
-                  <span>{fieldErrors.email}</span>
-                </p>
-              )}
-            </div>
-
-            {/* Password */}
-            {!isForgotPassword && (
+            {!isUpdatePassword && (
               <div>
                 <label className="block text-sm font-medium text-[#3d281c] mb-2">
-                  Password <span className="text-red-500">*</span>
+                  Email Address <span className="text-red-500">*</span>
+                </label>
+
+                <input
+                  type="email"
+                  value={email}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setEmail(val);
+                    if (touched.email) {
+                      setFieldErrors((prev) => ({
+                        ...prev,
+                        email: validateAuthField("email", val),
+                      }));
+                    }
+                  }}
+                  onBlur={() => {
+                    setTouched((prev) => ({ ...prev, email: true }));
+                    setFieldErrors((prev) => ({
+                      ...prev,
+                      email: validateAuthField("email", email),
+                    }));
+                  }}
+                  placeholder="Enter your email"
+                  autoComplete="email"
+                  autoFocus={!isSignup}
+                  className={`w-full rounded-lg border bg-white text-gray-900 placeholder:text-gray-400 px-4 py-3 outline-none transition ${
+                    touched.email && fieldErrors.email
+                      ? "border-red-500 focus:border-red-500 bg-red-50/20"
+                      : "border-gray-300 focus:border-[#7a5235]"
+                  }`}
+                />
+                {touched.email && fieldErrors.email && (
+                  <p className="text-xs text-red-600 mt-1.5 flex items-center gap-1 font-medium">
+                    <span>⚠️</span>
+                    <span>{fieldErrors.email}</span>
+                  </p>
+                )}
+              </div>
+            )}
+
+            {/* Password */}
+            {(!isForgotPassword || isUpdatePassword) && (
+              <div>
+                <label className="block text-sm font-medium text-[#3d281c] mb-2">
+                  {isUpdatePassword ? "New Password" : "Password"}{" "}
+                  <span className="text-red-500">*</span>
                 </label>
 
                 <div className="relative">
@@ -629,12 +762,16 @@ function LoginFormContent() {
                       }));
                     }}
                     placeholder={
-                      isSignup
-                        ? "Create a strong password"
-                        : "Enter your password"
+                      isUpdatePassword
+                        ? "Enter your new password"
+                        : isSignup
+                          ? "Create a strong password"
+                          : "Enter your password"
                     }
                     autoComplete={
-                      isSignup ? "new-password" : "current-password"
+                      isSignup || isUpdatePassword
+                        ? "new-password"
+                        : "current-password"
                     }
                     className={`w-full rounded-lg border bg-white text-gray-900 placeholder:text-gray-400 px-4 py-3 pr-12 outline-none transition ${
                       touched.password && fieldErrors.password
@@ -669,8 +806,8 @@ function LoginFormContent() {
                   </p>
                 )}
 
-                {/* Password strength checklist for Signup */}
-                {isSignup && (
+                {/* Password strength checklist for Signup & Update Password */}
+                {(isSignup || isUpdatePassword) && (
                   <div className="mt-2.5 p-3 bg-stone-50 rounded-lg border border-stone-200 text-xs space-y-1.5">
                     <p className="font-semibold text-stone-700">
                       Password Requirements:
@@ -698,10 +835,11 @@ function LoginFormContent() {
             )}
 
             {/* Confirm Password */}
-            {isSignup && !isForgotPassword && (
+            {(isSignup || isUpdatePassword) && !isForgotPassword && (
               <div>
                 <label className="block text-sm font-medium text-[#3d281c] mb-2">
-                  Confirm Password <span className="text-red-500">*</span>
+                  {isUpdatePassword ? "Confirm New Password" : "Confirm Password"}{" "}
+                  <span className="text-red-500">*</span>
                 </label>
 
                 <div className="relative">
@@ -728,7 +866,11 @@ function LoginFormContent() {
                         ),
                       }));
                     }}
-                    placeholder="Confirm your password"
+                    placeholder={
+                      isUpdatePassword
+                        ? "Re-enter your new password"
+                        : "Confirm your password"
+                    }
                     autoComplete="new-password"
                     className={`w-full rounded-lg border bg-white text-gray-900 placeholder:text-gray-400 px-4 py-3 pr-12 outline-none transition ${
                       touched.confirmPassword && fieldErrors.confirmPassword
@@ -768,7 +910,7 @@ function LoginFormContent() {
             )}
 
             {/* Forgot Password */}
-            {!isSignup && !isForgotPassword && (
+            {!isSignup && !isForgotPassword && !isUpdatePassword && (
               <div className="text-right">
                 <button
                   type="button"
@@ -806,16 +948,18 @@ function LoginFormContent() {
 
               {loading
                 ? "Please wait..."
-                : isForgotPassword
-                  ? "Send Reset Link"
-                  : isSignup
-                    ? "Create Account"
-                    : "Login"}
+                : isUpdatePassword
+                  ? "Update Password"
+                  : isForgotPassword
+                    ? "Send Reset Link"
+                    : isSignup
+                      ? "Create Account"
+                      : "Login"}
             </button>
           </form>
 
           {/* Resend Verification */}
-          {isSignup && !isForgotPassword && (
+          {isSignup && !isForgotPassword && !isUpdatePassword && (
             <button
               type="button"
               onClick={resendVerification}
@@ -830,7 +974,7 @@ function LoginFormContent() {
 
           {/* Bottom Navigation */}
           <div className="text-center mt-6">
-            {isForgotPassword ? (
+            {isForgotPassword || isUpdatePassword ? (
               <button
                 type="button"
                 onClick={backToLogin}

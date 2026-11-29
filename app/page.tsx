@@ -4,7 +4,12 @@ import ProductCard from "@/components/ProductCard";
 
 import ProductShareModal, { ShareableProduct } from "@/components/ProductShareModal";
 import { locationData } from "@/data/locations";
-import { extractProductImages, formatPrice } from "@/utils/product-images";
+import { interleaveProductsByCategory } from "@/utils/categories";
+import {
+  calculateDiscount,
+  extractProductImages,
+  formatPrice,
+} from "@/utils/product-images";
 import { supabase } from "@/utils/supabase/client";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -16,6 +21,7 @@ type DbProduct = {
   category: string;
   description: string | null;
   price: string;
+  mrp?: string | null;
   image_url: string;
   image: string;
   images?: string[];
@@ -487,29 +493,34 @@ export default function Home() {
   }, []);
 
   useEffect(() => {
-    // Load real products from database for Featured Designs
+    // Load real products from database for Featured Designs (diverse cross-category showcase)
     supabase
       .from("products")
       .select("*")
       .order("created_at", { ascending: false })
-      .limit(6)
       .then(({ data, error }) => {
         if (!error && data && data.length > 0) {
-          setFeaturedProducts(
-            data.map((p: any) => {
-              const imgs = extractProductImages(p);
-              return {
-                id: p.id,
-                name: p.name,
-                category: p.category,
-                description: p.description,
-                price: p.price,
-                image_url: imgs[0] || p.image_url || "",
-                image: imgs[0] || p.image_url || "",
-                images: imgs,
-              };
-            })
-          );
+          const mapped = data.map((p: any) => {
+            const imgs = extractProductImages(p);
+            const rawPrice = p.price || "Custom Quote";
+            const priceParts = rawPrice.split("|||");
+            const cleanPrice = priceParts[0].trim();
+            const embeddedMrp = priceParts[1]?.trim() || null;
+            return {
+              id: p.id,
+              name: p.name,
+              category: p.category,
+              description: p.description,
+              price: cleanPrice,
+              mrp: p.mrp || embeddedMrp || null,
+              image_url: imgs[0] || p.image_url || "",
+              image: imgs[0] || p.image_url || "",
+              images: imgs,
+            };
+          });
+          // Interleave across categories so each featured card shows a different type of furniture
+          const diverseFeatured = interleaveProductsByCategory(mapped);
+          setFeaturedProducts(diverseFeatured.slice(0, 6));
         }
         setProductsLoading(false);
       });
@@ -632,12 +643,8 @@ export default function Home() {
             </a>
 
             <a
-              href="/#process"
-              onClick={() => setActiveSection("about")}
-              className={`transition ${activeSection === "about"
-                ? "text-[#8b6f47] font-semibold"
-                : "hover:text-[#8b6f47]"
-                }`}
+              href="/about"
+              className="hover:text-[#8b6f47] transition"
             >
               About
             </a>
@@ -730,15 +737,9 @@ export default function Home() {
               </a>
 
               <a
-                href="/#process"
-                onClick={() => {
-                  setActiveSection("about");
-                  setMobileMenuOpen(false);
-                }}
-                className={`transition ${activeSection === "about"
-                  ? "text-[#8b6f47] font-semibold"
-                  : "hover:text-[#8b6f47]"
-                  }`}
+                href="/about"
+                onClick={() => setMobileMenuOpen(false)}
+                className="hover:text-[#8b6f47] transition"
               >
                 About
               </a>
@@ -1330,13 +1331,30 @@ export default function Home() {
             {/* Modal Footer with Product Summary & Action Buttons */}
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 border-t border-white/10 bg-[#1c1917] px-4 py-2.5 sm:px-6 sm:py-3.5">
               <div className="text-left">
-                <div className="flex items-baseline gap-2">
+                <div className="flex items-baseline gap-2 flex-wrap">
                   <span className="text-[10px] sm:text-[11px] uppercase tracking-wider text-[#d8bd91] font-semibold">
                     Price:
                   </span>
                   <span className="text-xs sm:text-sm font-bold text-white">
                     {formatPrice(galleryProduct.product.price).text}
                   </span>
+                  {(() => {
+                    const discount = calculateDiscount(
+                      galleryProduct.product.price,
+                      galleryProduct.product.mrp
+                    );
+                    if (!discount.hasDiscount) return null;
+                    return (
+                      <>
+                        <span className="text-[11px] text-white/50 line-through">
+                          {discount.formattedMrp}
+                        </span>
+                        <span className="rounded-md bg-emerald-500/20 border border-emerald-500/40 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300">
+                          {discount.percent}% OFF
+                        </span>
+                      </>
+                    );
+                  })()}
                 </div>
                 {galleryProduct.product.description && (
                   <p className="text-[11px] sm:text-xs text-white/70 line-clamp-1 max-w-md mt-0.5">

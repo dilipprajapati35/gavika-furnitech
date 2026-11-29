@@ -1,7 +1,11 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { extractProductImages, formatPrice } from "@/utils/product-images";
+import {
+  calculateDiscount,
+  extractProductImages,
+  formatPrice,
+} from "@/utils/product-images";
 
 export type ProductCardItem = {
   id: string;
@@ -9,6 +13,7 @@ export type ProductCardItem = {
   category: string;
   description?: string | null;
   price: string;
+  mrp?: string | null;
   image?: string | null;
   image_url?: string | null;
   images?: string[] | null;
@@ -49,6 +54,7 @@ export default function ProductCard({
   }, [activeImageIndex, currentImageUrl]);
 
   const priceData = formatPrice(product.price);
+  const discountData = calculateDiscount(product.price, product.mrp);
 
   return (
     <article
@@ -213,13 +219,26 @@ export default function ProductCard({
                 ✨ {priceData.text}
               </span>
             ) : (
-              <span className="text-xl font-serif font-bold text-[#3d281c] tracking-tight">
-                {priceData.text}
-              </span>
+              <div className="flex items-baseline gap-2 flex-wrap">
+                <span className="text-xl font-serif font-bold text-[#3d281c] tracking-tight">
+                  {priceData.text}
+                </span>
+
+                {discountData.hasDiscount && (
+                  <>
+                    <span className="text-xs text-stone-400 line-through font-normal">
+                      {discountData.formattedMrp}
+                    </span>
+                    <span className="text-[11px] font-semibold text-[#8b5e3c] bg-[#fbf5ed] border border-[#e7dccd] px-2 py-0.5 rounded-md shadow-2xs">
+                      {discountData.percent}% off
+                    </span>
+                  </>
+                )}
+              </div>
             )}
 
             {product.id && (
-              <span className="text-[11px] font-mono text-gray-400 bg-gray-50 px-2 py-0.5 rounded border border-gray-100">
+              <span className="text-[11px] font-mono text-gray-400 bg-gray-50 px-2 py-0.5 rounded border border-gray-100 shrink-0">
                 #{product.id.slice(0, 6)}
               </span>
             )}
@@ -246,30 +265,12 @@ export default function ProductCard({
         <button
           type="button"
           onClick={() => onView(activeImageIndex)}
-          className="inline-flex items-center justify-center gap-1 py-2 px-3 rounded-xl text-xs font-semibold text-[#3d281c] bg-white hover:bg-[#f5efe6] border border-[#d8c7b3] transition duration-150 active:scale-98 shadow-2xs cursor-pointer"
+          className="inline-flex items-center justify-center gap-1 py-2 px-3.5 rounded-xl text-xs font-semibold text-[#3d281c] bg-white hover:bg-[#f5efe6] border border-[#d8c7b3] transition duration-150 active:scale-98 shadow-2xs cursor-pointer"
           title="View product photos and details"
         >
           <span>🔍</span>
           <span>View</span>
         </button>
-
-        {onShare && (
-          <button
-            type="button"
-            onClick={() => onShare(product)}
-            className="inline-flex items-center justify-center p-2 rounded-xl text-xs font-semibold text-[#5a3927] bg-white hover:bg-[#f5efe6] border border-[#d8c7b3] transition duration-150 active:scale-98 shadow-2xs cursor-pointer"
-            title="Share this design (WhatsApp / Copy link)"
-            aria-label="Share"
-          >
-            <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <circle cx="18" cy="5" r="3" />
-              <circle cx="6" cy="12" r="3" />
-              <circle cx="18" cy="19" r="3" />
-              <line x1="8.59" y1="13.51" x2="15.42" y2="17.49" />
-              <line x1="15.41" y1="6.51" x2="8.59" y2="10.49" />
-            </svg>
-          </button>
-        )}
 
         <a
           href={`/custom-furniture?design=${encodeURIComponent(product.id)}`}
