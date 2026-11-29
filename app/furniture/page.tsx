@@ -1,7 +1,17 @@
 "use client";
 
-import { extractProductImages, formatPrice } from "@/utils/product-images";
-import { getCategoryIcon, getCategoryOrderIndex, STORE_CATEGORIES } from "@/utils/categories";
+import {
+  calculateDiscount,
+  extractProductImages,
+  formatPrice,
+  getNumericPrice,
+} from "@/utils/product-images";
+import {
+  getCategoryIcon,
+  getCategoryOrderIndex,
+  interleaveProductsByCategory,
+  STORE_CATEGORIES,
+} from "@/utils/categories";
 import { locationData } from "@/data/locations";
 import { supabase } from "@/utils/supabase/client";
 import Link from "next/link";
@@ -17,6 +27,7 @@ type Product = {
   category: string;
   description: string;
   price: string;
+  mrp?: string | null;
   image: string;
   images: string[];
 };
@@ -496,12 +507,17 @@ export default function FurniturePage() {
           setProductsList(
             productsRes.data.map((p) => {
               const images = extractProductImages(p);
+              const rawPrice = p.price || "Custom Quote";
+              const priceParts = rawPrice.split("|||");
+              const cleanPrice = priceParts[0].trim();
+              const embeddedMrp = priceParts[1]?.trim() || null;
               return {
                 id: p.id,
                 name: p.name,
                 category: p.category,
                 description: p.description || "",
-                price: p.price || "Custom Quote",
+                price: cleanPrice,
+                mrp: p.mrp || embeddedMrp || null,
                 image: images[0] || p.image_url || "/placeholder.jpg",
                 images: images.length > 0 ? images : [p.image_url || "/placeholder.jpg"],
               };
@@ -592,41 +608,186 @@ export default function FurniturePage() {
     }
   }, [productsList]);
 
-  // Group products strictly category-by-category so "All" is not mixed up
-  const groupedCategories = useMemo(() => {
-    const map = new Map<string, Product[]>();
-    for (const product of productsList) {
-      const cat = product.category?.trim() || "Other";
-      if (!map.has(cat)) {
-        map.set(cat, []);
-      }
-      map.get(cat)!.push(product);
-    }
+  type PricePreset =
+    | "all"
+    | "under25k"
+    | "25k-45k"
+    | "45k-70k"
+    | "above70k"
+    | "custom_quote"
+    | "custom_range";
 
-    return Array.from(map.entries())
-      .map(([categoryName, products]) => ({
-        categoryName,
-        products,
-      }))
-      .sort((a, b) => {
-        const orderA = getCategoryOrderIndex(a.categoryName);
-        const orderB = getCategoryOrderIndex(b.categoryName);
-        if (orderA !== orderB) return orderA - orderB;
-        return a.categoryName.localeCompare(b.categoryName);
-      });
+  const [pricePreset, setPricePreset] = useState<PricePreset>("all");
+  const [customMinPrice, setCustomMinPrice] = useState("");
+  const [customMaxPrice, setCustomMaxPrice] = useState("");
+  const [sliderMaxPrice, setSliderMaxPrice] = useState(100000);
+  const [showCustomRange, setShowCustomRange] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [sortBy, setSortBy] = useState<"default" | "price_asc" | "price_desc" | "name_asc">("default");
+
+  // Dynamic price limits across all catalogue products
+  const { minCatalogPrice, maxCatalogPrice } = useMemo(() => {
+    let min = Infinity;
+    let max = 0;
+    for (const p of productsList) {
+      const num = getNumericPrice(p.price);
+      if (num !== null) {
+        if (num < min) min = num;
+        if (num > max) max = num;
+      }
+    }
+    const safeMin = min === Infinity ? 10000 : Math.floor(min / 1000) * 1000;
+    const safeMax = max === 0 ? 100000 : Math.ceil(max / 5000) * 5000;
+    return { minCatalogPrice: safeMin, maxCatalogPrice: safeMax };
   }, [productsList]);
 
-  // Filtered products list (arranged category-by-category when "All" is selected)
-  const filteredProducts = useMemo(() => {
-    if (selectedCategory === "All") {
-      return groupedCategories.flatMap((g) => g.products);
+  // Sync initial slider ceiling with catalogue maximum price
+  useEffect(() => {
+    if (maxCatalogPrice > 0) {
+      setSliderMaxPrice(maxCatalogPrice);
     }
+  }, [maxCatalogPrice]);
+
+  // Current category base items
+  const categoryProducts = useMemo(() => {
+    if (selectedCategory === "All") return productsList;
     return productsList.filter(
-      (product) =>
-        product.category?.trim().toLowerCase() ===
-        selectedCategory.trim().toLowerCase()
+      (p) =>
+        p.category?.trim().toLowerCase() === selectedCategory.trim().toLowerCase()
     );
-  }, [selectedCategory, productsList, groupedCategories]);
+  }, [selectedCategory, productsList]);
+
+  // Live count per price preset based on current category
+  const pricePresets = useMemo(() => {
+    let under25k = 0;
+    let mid = 0;
+    let high = 0;
+    let ultra = 0;
+    let quote = 0;
+
+    for (const p of categoryProducts) {
+      const num = getNumericPrice(p.price);
+      if (num === null) {
+        quote++;
+      } else if (num < 25000) {
+        under25k++;
+      } else if (num >= 25000 && num <= 45000) {
+        mid++;
+      } else if (num > 45000 && num <= 70000) {
+        high++;
+      } else {
+        ultra++;
+      }
+    }
+
+    return [
+      { id: "all" as const, label: "All Prices", count: categoryProducts.length },
+      { id: "under25k" as const, label: "Under ₹25k", count: under25k },
+      { id: "25k-45k" as const, label: "₹25k – ₹45k", count: mid },
+      { id: "45k-70k" as const, label: "₹45k – ₹70k", count: high },
+      { id: "above70k" as const, label: "Above ₹70k", count: ultra },
+      { id: "custom_quote" as const, label: "Custom Quote", count: quote },
+    ];
+  }, [categoryProducts]);
+
+  const isPriceFilterActive =
+    pricePreset !== "all" || searchQuery.trim().length > 0;
+
+  // Filtered products list based on category, search query, price presets/range, and sorting
+  const filteredProducts = useMemo(() => {
+    let list = categoryProducts;
+
+    // 1. Search Query Filter
+    if (searchQuery.trim()) {
+      const q = searchQuery.trim().toLowerCase();
+      list = list.filter(
+        (p) =>
+          p.name.toLowerCase().includes(q) ||
+          p.category.toLowerCase().includes(q) ||
+          (p.description && p.description.toLowerCase().includes(q))
+      );
+    }
+
+    // 2. Price Preset / Range Filter
+    if (pricePreset === "custom_quote") {
+      list = list.filter((p) => getNumericPrice(p.price) === null);
+    } else if (pricePreset === "under25k") {
+      list = list.filter((p) => {
+        const num = getNumericPrice(p.price);
+        return num !== null && num < 25000;
+      });
+    } else if (pricePreset === "25k-45k") {
+      list = list.filter((p) => {
+        const num = getNumericPrice(p.price);
+        return num !== null && num >= 25000 && num <= 45000;
+      });
+    } else if (pricePreset === "45k-70k") {
+      list = list.filter((p) => {
+        const num = getNumericPrice(p.price);
+        return num !== null && num > 45000 && num <= 70000;
+      });
+    } else if (pricePreset === "above70k") {
+      list = list.filter((p) => {
+        const num = getNumericPrice(p.price);
+        return num !== null && num > 70000;
+      });
+    } else if (pricePreset === "custom_range") {
+      const min = customMinPrice ? Number(customMinPrice.replace(/[^\d.]/g, "")) : 0;
+      const max = customMaxPrice
+        ? Number(customMaxPrice.replace(/[^\d.]/g, ""))
+        : sliderMaxPrice || Infinity;
+      list = list.filter((p) => {
+        const num = getNumericPrice(p.price);
+        if (num === null) return false;
+        if (min > 0 && num < min) return false;
+        if (max > 0 && num > max) return false;
+        return true;
+      });
+    }
+
+    // 3. Sorting
+    if (sortBy === "price_asc") {
+      return [...list].sort((a, b) => {
+        const pA = getNumericPrice(a.price);
+        const pB = getNumericPrice(b.price);
+        if (pA !== null && pB !== null) return pA - pB;
+        if (pA !== null) return -1;
+        if (pB !== null) return 1;
+        return a.name.localeCompare(b.name);
+      });
+    } else if (sortBy === "price_desc") {
+      return [...list].sort((a, b) => {
+        const pA = getNumericPrice(a.price);
+        const pB = getNumericPrice(b.price);
+        if (pA !== null && pB !== null) return pB - pA;
+        if (pA !== null) return -1;
+        if (pB !== null) return 1;
+        return a.name.localeCompare(b.name);
+      });
+    } else if (sortBy === "name_asc") {
+      return [...list].sort((a, b) => a.name.localeCompare(b.name));
+    }
+
+    // Default sorting: if All categories and no price/search filter, interleave across categories
+    if (
+      selectedCategory === "All" &&
+      pricePreset === "all" &&
+      !searchQuery.trim()
+    ) {
+      return interleaveProductsByCategory(list);
+    }
+
+    return list;
+  }, [
+    categoryProducts,
+    searchQuery,
+    pricePreset,
+    customMinPrice,
+    customMaxPrice,
+    sliderMaxPrice,
+    sortBy,
+    selectedCategory,
+  ]);
 
   return (
     <main className="min-h-screen bg-[#f8f5ef] text-[#29251f]">
@@ -663,7 +824,7 @@ export default function FurniturePage() {
               Custom Furniture
             </a>
 
-            <a href="/#process" className="hover:text-[#8b6f47]">
+            <a href="/about" className="hover:text-[#8b6f47]">
               About
             </a>
 
@@ -736,7 +897,7 @@ export default function FurniturePage() {
               </a>
 
               <a
-                href="/#process"
+                href="/about"
                 onClick={() => setMobileMenuOpen(false)}
                 className="hover:text-[#8b6f47]"
               >
@@ -845,9 +1006,274 @@ export default function FurniturePage() {
         </div>
       </section>
 
+      {/* Search, Filter & Price Range Controls */}
+      <section className="mx-auto max-w-7xl px-4 sm:px-6 pt-6">
+        <div className="rounded-2xl bg-white border border-[#ded5c8] p-4 sm:p-5 shadow-xs space-y-4">
+          {/* Row 1: Search bar + Sort selector + Custom Range button */}
+          <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
+            {/* Search Input */}
+            <div className="relative flex-1">
+              <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-stone-400 text-sm select-none">
+                🔍
+              </span>
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search designs by name, material, or style..."
+                className="w-full rounded-xl border border-[#e2dbcf] bg-[#faf7f2]/70 pl-10 pr-9 py-2.5 text-xs sm:text-sm text-[#29251f] placeholder:text-stone-400 outline-none focus:border-[#7a5235] focus:bg-white transition"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery("")}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-700 text-xs p-1 cursor-pointer"
+                  title="Clear search"
+                >
+                  ✕
+                </button>
+              )}
+            </div>
+
+            {/* Sort & Custom Range Toggle */}
+            <div className="flex items-center gap-2.5 flex-wrap sm:flex-nowrap justify-between">
+              <div className="flex items-center gap-1.5 bg-[#faf7f2] border border-[#ded5c8] rounded-xl px-3 py-2 text-xs sm:text-sm">
+                <span className="text-stone-400 text-xs hidden sm:inline">Sort:</span>
+                <select
+                  value={sortBy}
+                  onChange={(e) => setSortBy(e.target.value as any)}
+                  className="bg-transparent text-[#29251f] font-medium outline-none cursor-pointer text-xs sm:text-sm"
+                >
+                  <option value="default">Featured</option>
+                  <option value="price_asc">Price: Low to High</option>
+                  <option value="price_desc">Price: High to Low</option>
+                  <option value="name_asc">Name: A to Z</option>
+                </select>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setShowCustomRange((prev) => !prev)}
+                className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium border transition cursor-pointer ${
+                  showCustomRange || pricePreset === "custom_range"
+                    ? "bg-[#3d281c] text-white border-[#3d281c] shadow-xs"
+                    : "bg-[#faf7f2] hover:bg-[#f5efe6] text-[#29251f] border-[#ded5c8]"
+                }`}
+              >
+                <span>⚙️</span>
+                <span>Custom Range</span>
+                <span className="text-[10px] opacity-70">
+                  {showCustomRange ? "▲" : "▼"}
+                </span>
+              </button>
+            </div>
+          </div>
+
+          {/* Row 2: Price Range Quick Filter Pills */}
+          <div className="pt-2 border-t border-[#f0e6d8]">
+            <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1 -mx-2 px-2 sm:mx-0 sm:px-0 sm:flex-wrap">
+              <span className="text-xs font-semibold text-[#7a5235] uppercase tracking-wider shrink-0 mr-1 flex items-center gap-1">
+                <span>🏷️</span> Price:
+              </span>
+
+              {pricePresets.map((preset) => {
+                const isSelected = pricePreset === preset.id;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => {
+                      setPricePreset(preset.id);
+                      setShowCustomRange(false);
+                    }}
+                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition shrink-0 whitespace-nowrap cursor-pointer ${
+                      isSelected
+                        ? "bg-[#7a5235] text-white shadow-xs font-semibold"
+                        : "bg-[#faf7f2] hover:bg-[#f0e7dc] text-[#3d281c] border border-[#e7dccd]"
+                    }`}
+                  >
+                    <span>{preset.label}</span>
+                    <span
+                      className={`text-[10px] px-1.5 py-0.2 rounded-full font-semibold ${
+                        isSelected
+                          ? "bg-white/20 text-white"
+                          : "bg-[#ded5c8]/60 text-[#7a5235]"
+                      }`}
+                    >
+                      {preset.count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Row 3: Custom Range Slider & Min/Max Inputs (when toggled) */}
+          {showCustomRange && (
+            <div className="p-4 rounded-xl bg-[#faf7f2] border border-[#ded5c8] space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-[#3d281c]">
+                  Adjust Price Range Slider or enter custom limits:
+                </span>
+                <span className="text-xs font-mono font-bold text-[#7a5235] bg-white px-2.5 py-1 rounded-md border border-[#e7dccd] self-start sm:self-auto">
+                  Budget: ₹{customMinPrice ? Number(customMinPrice).toLocaleString("en-IN") : minCatalogPrice.toLocaleString("en-IN")} — ₹{customMaxPrice ? Number(customMaxPrice).toLocaleString("en-IN") : sliderMaxPrice.toLocaleString("en-IN")}
+                </span>
+              </div>
+
+              {/* Slider */}
+              <div className="space-y-1">
+                <input
+                  type="range"
+                  min={minCatalogPrice}
+                  max={maxCatalogPrice}
+                  step={1000}
+                  value={sliderMaxPrice}
+                  onChange={(e) => {
+                    const val = Number(e.target.value);
+                    setSliderMaxPrice(val);
+                    setCustomMaxPrice(String(val));
+                    setPricePreset("custom_range");
+                  }}
+                  className="w-full accent-[#7a5235] cursor-pointer"
+                />
+                <div className="flex justify-between text-[11px] text-stone-400 font-mono">
+                  <span>₹{minCatalogPrice.toLocaleString("en-IN")}</span>
+                  <span>₹{maxCatalogPrice.toLocaleString("en-IN")}</span>
+                </div>
+              </div>
+
+              {/* Min & Max manual inputs + Apply & Reset buttons */}
+              <div className="flex flex-wrap items-center gap-3 pt-1">
+                <div className="flex items-center gap-1.5">
+                  <span className="text-xs text-stone-500">Min (₹):</span>
+                  <input
+                    type="number"
+                    value={customMinPrice}
+                    onChange={(e) => {
+                      setCustomMinPrice(e.target.value);
+                      setPricePreset("custom_range");
+                    }}
+                    placeholder={String(minCatalogPrice)}
+                    className="w-24 sm:w-28 rounded-lg border border-[#ded5c8] bg-white px-2.5 py-1.5 text-xs text-[#29251f] outline-none focus:border-[#7a5235]"
+                  />
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  <span className="text-xs text-stone-500">Max (₹):</span>
+                  <input
+                    type="number"
+                    value={customMaxPrice}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setCustomMaxPrice(val);
+                      if (val) setSliderMaxPrice(Number(val));
+                      setPricePreset("custom_range");
+                    }}
+                    placeholder={String(maxCatalogPrice)}
+                    className="w-24 sm:w-28 rounded-lg border border-[#ded5c8] bg-white px-2.5 py-1.5 text-xs text-[#29251f] outline-none focus:border-[#7a5235]"
+                  />
+                </div>
+
+                <div className="flex items-center gap-2 ml-auto">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCustomMinPrice("");
+                      setCustomMaxPrice("");
+                      setSliderMaxPrice(maxCatalogPrice);
+                      setPricePreset("all");
+                      setShowCustomRange(false);
+                    }}
+                    className="px-3 py-1.5 rounded-lg text-xs font-medium text-stone-600 hover:text-stone-900 hover:bg-stone-200/50 transition cursor-pointer"
+                  >
+                    Reset Range
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPricePreset("custom_range")}
+                    className="px-4 py-1.5 rounded-lg text-xs font-semibold text-white bg-[#7a5235] hover:bg-[#5a3927] transition shadow-2xs cursor-pointer"
+                  >
+                    Apply Filter
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Row 4: Active Filter Chips (if any filter is applied) */}
+          {(isPriceFilterActive || selectedCategory !== "All") && (
+            <div className="flex items-center gap-2 flex-wrap pt-2 border-t border-[#f0e6d8] text-xs">
+              <span className="text-stone-400 font-medium">Active filters:</span>
+
+              {selectedCategory !== "All" && (
+                <span className="inline-flex items-center gap-1 bg-[#f5efe6] text-[#7a5235] px-2.5 py-1 rounded-full border border-[#ded5c8] font-medium">
+                  {selectedCategory}
+                  <button
+                    type="button"
+                    onClick={() => setSelectedCategory("All")}
+                    className="hover:text-red-600 font-bold ml-0.5 cursor-pointer"
+                  >
+                    ✕
+                  </button>
+                </span>
+              )}
+
+              {pricePreset !== "all" && (
+                <span className="inline-flex items-center gap-1 bg-[#f5efe6] text-[#7a5235] px-2.5 py-1 rounded-full border border-[#ded5c8] font-medium">
+                  {pricePreset === "custom_range"
+                    ? `Price: ₹${customMinPrice ? Number(customMinPrice).toLocaleString("en-IN") : "0"} – ₹${customMaxPrice ? Number(customMaxPrice).toLocaleString("en-IN") : sliderMaxPrice.toLocaleString("en-IN")}`
+                    : pricePresets.find((p) => p.id === pricePreset)?.label}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPricePreset("all");
+                      setCustomMinPrice("");
+                      setCustomMaxPrice("");
+                      setShowCustomRange(false);
+                    }}
+                    className="hover:text-red-600 font-bold ml-0.5 cursor-pointer"
+                  >
+                    ✕
+                  </button>
+                </span>
+              )}
+
+              {searchQuery.trim() && (
+                <span className="inline-flex items-center gap-1 bg-[#f5efe6] text-[#7a5235] px-2.5 py-1 rounded-full border border-[#ded5c8] font-medium">
+                  Search: &ldquo;{searchQuery.trim()}&rdquo;
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery("")}
+                    className="hover:text-red-600 font-bold ml-0.5 cursor-pointer"
+                  >
+                    ✕
+                  </button>
+                </span>
+              )}
+
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedCategory("All");
+                  setPricePreset("all");
+                  setCustomMinPrice("");
+                  setCustomMaxPrice("");
+                  setSearchQuery("");
+                  setShowCustomRange(false);
+                  setSortBy("default");
+                }}
+                className="text-stone-500 hover:text-red-700 underline text-xs ml-auto font-medium cursor-pointer"
+              >
+                Clear all filters
+              </button>
+            </div>
+          )}
+        </div>
+      </section>
+
       {/* Products */}
-      <section className="mx-auto max-w-7xl px-6 py-14">
-        <div className="mb-10 flex items-end justify-between">
+      <section className="mx-auto max-w-7xl px-6 py-10 sm:py-14">
+        <div className="mb-8 flex flex-col sm:flex-row sm:items-end justify-between gap-3">
           <div>
             <p className="text-sm uppercase tracking-[0.2em] text-[#9a7748]">
               Our Collection
@@ -858,9 +1284,13 @@ export default function FurniturePage() {
             </h2>
           </div>
 
-          <p className="hidden text-sm text-[#746c62] md:block">
-            {loading ? "Loading..." : `${filteredProducts.length} designs`}
-          </p>
+          <div className="flex items-center gap-2">
+            <span className="text-xs sm:text-sm font-medium text-[#746c62] bg-white border border-[#ded5c8] px-3.5 py-1.5 rounded-full shadow-2xs">
+              {loading
+                ? "Loading..."
+                : `${filteredProducts.length} ${filteredProducts.length === 1 ? "design" : "designs"} available`}
+            </span>
+          </div>
         </div>
 
         {loading ? (
@@ -886,44 +1316,29 @@ export default function FurniturePage() {
             ))}
           </div>
         ) : filteredProducts.length === 0 ? (
-          <div className="py-20 text-center rounded-2xl bg-white border border-[#e2dbcf] p-8">
+          <div className="py-16 text-center rounded-2xl bg-white border border-[#ded5c8] p-8 max-w-lg mx-auto shadow-xs">
             <div className="text-4xl mb-3">🛋️</div>
-            <h3 className="text-xl font-semibold text-[#29251f]">No designs found</h3>
-            <p className="text-sm text-[#746c62] mt-1">
-              There are no products listed under the &quot;{selectedCategory}&quot; category yet.
+            <h3 className="text-xl font-semibold text-[#29251f]">
+              No designs match your filters
+            </h3>
+            <p className="text-sm text-[#746c62] mt-1.5 mb-5 leading-relaxed">
+              No products found for the selected category, price range, or search keyword. Try adjusting your price budget or clearing filters.
             </p>
-          </div>
-        ) : selectedCategory === "All" ? (
-          <div className="space-y-16">
-            {groupedCategories.map((group) => (
-              <div key={group.categoryName} className="space-y-6">
-                <div className="flex items-center justify-between border-b border-[#ded5c8] pb-3">
-                  <div className="flex items-center gap-2.5">
-                    <span className="text-2xl">{getCategoryIcon(group.categoryName)}</span>
-                    <h3 className="text-xl sm:text-2xl font-serif font-semibold text-[#29251f]">
-                      {group.categoryName}
-                    </h3>
-                  </div>
-                  <span className="text-xs font-semibold text-[#7a5235] bg-[#f5efe6] px-3 py-1 rounded-full border border-[#ded5c8]">
-                    {group.products.length} {group.products.length === 1 ? "design" : "designs"}
-                  </span>
-                </div>
-
-                <div className="grid gap-8 sm:grid-cols-2 lg:grid-cols-3">
-                  {group.products.map((product) => (
-                    <ProductCard
-                      key={product.id || product.name}
-                      product={product}
-                      onView={(activeIndex) =>
-                        openProductGallery(product, activeIndex)
-                      }
-                      onBuyNow={() => handleBuyNow(product)}
-                      onShare={(p) => setShareProduct(p as any)}
-                    />
-                  ))}
-                </div>
-              </div>
-            ))}
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedCategory("All");
+                setPricePreset("all");
+                setCustomMinPrice("");
+                setCustomMaxPrice("");
+                setSearchQuery("");
+                setShowCustomRange(false);
+                setSortBy("default");
+              }}
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-semibold text-white bg-[#7a5235] hover:bg-[#5a3927] transition shadow-2xs cursor-pointer"
+            >
+              <span>🔄</span> Reset All Filters
+            </button>
           </div>
         ) : (
           <div className="grid gap-8 sm:grid-cols-2 lg:grid-cols-3">
@@ -1111,13 +1526,30 @@ export default function FurniturePage() {
             {/* Modal Footer with Product Summary & Action Buttons */}
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 border-t border-white/10 bg-[#1c1917] px-4 py-2.5 sm:px-6 sm:py-3.5">
               <div className="text-left">
-                <div className="flex items-baseline gap-2">
+                <div className="flex items-baseline gap-2 flex-wrap">
                   <span className="text-[10px] sm:text-[11px] uppercase tracking-wider text-[#d8bd91] font-semibold">
                     Price:
                   </span>
                   <span className="text-xs sm:text-sm font-bold text-white">
                     {formatPrice(galleryProduct.product.price).text}
                   </span>
+                  {(() => {
+                    const discount = calculateDiscount(
+                      galleryProduct.product.price,
+                      galleryProduct.product.mrp
+                    );
+                    if (!discount.hasDiscount) return null;
+                    return (
+                      <>
+                        <span className="text-[11px] text-white/50 line-through">
+                          {discount.formattedMrp}
+                        </span>
+                        <span className="rounded-md bg-emerald-500/20 border border-emerald-500/40 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300">
+                          {discount.percent}% OFF
+                        </span>
+                      </>
+                    );
+                  })()}
                 </div>
                 {galleryProduct.product.description && (
                   <p className="text-[11px] sm:text-xs text-white/70 line-clamp-1 max-w-md mt-0.5">

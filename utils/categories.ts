@@ -88,3 +88,51 @@ export const STORE_CATEGORIES: CategoryNav[] = [
     href: "/furniture",
   },
 ];
+
+/**
+ * Interleaves products across different categories in a balanced round-robin manner
+ * so consecutive products on the catalogue/homepage are from different categories
+ * (e.g., Bed, Dining Table, Sofa, Wardrobe, TV Unit, Office, then next Bed, etc.)
+ * rather than displaying large blocks of the same category consecutively.
+ */
+export function interleaveProductsByCategory<T extends { category?: string | null }>(
+  products: T[]
+): T[] {
+  if (!products || products.length <= 1) return products;
+
+  // Group items by category
+  const groups = new Map<string, T[]>();
+  for (const item of products) {
+    const cat = (item.category || "Other").trim();
+    if (!groups.has(cat)) {
+      groups.set(cat, []);
+    }
+    groups.get(cat)!.push(item);
+  }
+
+  // Sort categories according to priority order
+  const categories = Array.from(groups.keys()).sort((a, b) => {
+    const orderA = getCategoryOrderIndex(a);
+    const orderB = getCategoryOrderIndex(b);
+    if (orderA !== orderB) return orderA - orderB;
+    return a.localeCompare(b);
+  });
+
+  const queues = categories.map((cat) => [...(groups.get(cat) || [])]);
+  const result: T[] = [];
+  let index = 0;
+  let hasMore = true;
+
+  while (hasMore) {
+    hasMore = false;
+    for (const queue of queues) {
+      if (index < queue.length) {
+        result.push(queue[index]);
+        hasMore = true;
+      }
+    }
+    index++;
+  }
+
+  return result;
+}
