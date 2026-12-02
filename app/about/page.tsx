@@ -1,5 +1,7 @@
 "use client";
 
+import SiteFooter from "@/components/SiteFooter";
+import SiteHeader from "@/components/SiteHeader";
 import {
   AboutDetails,
   DEFAULT_ABOUT_DETAILS,
@@ -18,7 +20,6 @@ export default function AboutPage() {
   const [about, setAbout] = useState<AboutDetails>(DEFAULT_ABOUT_DETAILS);
   const [sessionUser, setSessionUser] = useState<User | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -121,183 +122,17 @@ export default function AboutPage() {
 
   return (
     <main className="min-h-screen bg-[#f8f5ef] text-[#29251f]">
-      {/* Sticky Header Navigation */}
-      <header className="sticky top-0 z-50 border-b border-[#ded5c8] bg-[#f8f5ef]/95 backdrop-blur">
-        <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-4 sm:py-5">
-          <Link href="/" className="flex items-center gap-3">
-            <img
-              src="/Gavika-new-logo.png"
-              alt="Gavika Furnitech"
-              className="h-14 w-auto object-contain"
-            />
-            <div>
-              <p className="text-xl font-semibold tracking-wide text-[#29251f]">
-                Gavika Furnitech
-              </p>
-              <p className="text-xs tracking-[0.2em] text-[#8b6f47]">
-                PREMIUM FURNITURE
-              </p>
-            </div>
-          </Link>
-
-          <nav className="hidden items-center gap-8 text-sm font-medium md:flex">
-            <Link href="/" className="hover:text-[#8b6f47] transition">
-              Home
-            </Link>
-            <Link href="/furniture" className="hover:text-[#8b6f47] transition">
-              Furniture
-            </Link>
-            <Link
-              href="/custom-furniture"
-              className="hover:text-[#8b6f47] transition"
-            >
-              Custom Furniture
-            </Link>
-            <Link
-              href="/about"
-              className="text-[#8b6f47] font-semibold transition"
-            >
-              About
-            </Link>
-            <Link href="/#contact" className="hover:text-[#8b6f47] transition">
-              Contact
-            </Link>
-
-            {sessionUser ? (
-              <div className="flex items-center gap-3">
-                <Link
-                  href={isAdmin ? "/admin/dashboard" : "/account"}
-                  className="font-semibold text-[#8b6f47] flex items-center gap-1.5 hover:text-[#5a3927] transition"
-                >
-                  <span>👤</span>
-                  <span>{isAdmin ? "Admin Dashboard" : "My Account"}</span>
-                </Link>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    await supabase.auth.signOut();
-                    router.replace("/login?logged_out=true");
-                  }}
-                  className="text-xs text-gray-400 hover:text-red-600 transition cursor-pointer"
-                >
-                  Logout
-                </button>
-              </div>
-            ) : (
-              <Link
-                href="/login"
-                className="rounded-full bg-[#29251f] px-5 py-2.5 text-xs font-semibold text-white hover:bg-[#7a5235] transition"
-              >
-                Login
-              </Link>
-            )}
-          </nav>
-
-          {/* Mobile Hamburger */}
-          <button
-            type="button"
-            onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-            className="rounded-lg p-2 text-gray-700 hover:bg-gray-100 md:hidden"
-            aria-label="Toggle menu"
-          >
-            <svg
-              className="h-6 w-6"
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-            >
-              {mobileMenuOpen ? (
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={2}
-                  d="M6 18L18 6M6 6l12 12"
-                />
-              ) : (
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={2}
-                  d="M4 6h16M4 12h16M4 18h16"
-                />
-              )}
-            </svg>
-          </button>
-        </div>
-
-        {/* Mobile Dropdown */}
-        {mobileMenuOpen && (
-          <div className="border-t border-[#ded5c8] bg-[#f8f5ef] px-6 py-4 md:hidden">
-            <nav className="flex flex-col gap-4 text-sm font-medium">
-              <Link
-                href="/"
-                onClick={() => setMobileMenuOpen(false)}
-                className="hover:text-[#8b6f47]"
-              >
-                Home
-              </Link>
-              <Link
-                href="/furniture"
-                onClick={() => setMobileMenuOpen(false)}
-                className="hover:text-[#8b6f47]"
-              >
-                Furniture
-              </Link>
-              <Link
-                href="/custom-furniture"
-                onClick={() => setMobileMenuOpen(false)}
-                className="hover:text-[#8b6f47]"
-              >
-                Custom Furniture
-              </Link>
-              <Link
-                href="/about"
-                onClick={() => setMobileMenuOpen(false)}
-                className="text-[#8b6f47] font-semibold"
-              >
-                About
-              </Link>
-              <Link
-                href="/#contact"
-                onClick={() => setMobileMenuOpen(false)}
-                className="hover:text-[#8b6f47]"
-              >
-                Contact
-              </Link>
-
-              {sessionUser ? (
-                <div className="flex flex-col gap-2 pt-2 border-t border-[#ded5c8]">
-                  <Link
-                    href={isAdmin ? "/admin/dashboard" : "/account"}
-                    onClick={() => setMobileMenuOpen(false)}
-                    className="font-semibold text-[#8b6f47]"
-                  >
-                    👤 {isAdmin ? "Admin Dashboard" : "My Account"}
-                  </Link>
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      await supabase.auth.signOut();
-                      router.replace("/login?logged_out=true");
-                    }}
-                    className="text-left text-xs text-red-600 hover:underline cursor-pointer"
-                  >
-                    Logout
-                  </button>
-                </div>
-              ) : (
-                <Link
-                  href="/login"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="hover:text-[#8b6f47]"
-                >
-                  Login
-                </Link>
-              )}
-            </nav>
-          </div>
-        )}
-      </header>
+      {/* Shared Announcement Bar & Header */}
+      <SiteHeader
+        activePage="about"
+        userId={sessionUser?.id}
+        isAdmin={isAdmin}
+        businessName={about.businessName || "Gavika Furnitech"}
+        onSignOut={async () => {
+          await supabase.auth.signOut();
+          router.replace("/login?logged_out=true");
+        }}
+      />
 
       {/* Hero Section */}
       <section className="mx-auto max-w-7xl px-6 pt-12 pb-14 sm:pt-16 sm:pb-20">
@@ -797,57 +632,15 @@ export default function AboutPage() {
         </section>
       )}
 
-      {/* Footer */}
-      <footer className="border-t border-[#3c3730] bg-[#29251f] text-[#d8d0c5]">
-        <div className="mx-auto max-w-7xl px-6 py-12 lg:px-8">
-          <div className="grid gap-8 md:grid-cols-3">
-            <div>
-              <img
-                src="/Gavika-new-logo.png"
-                alt="Gavika Furnitech"
-                className="h-20 w-auto rounded-lg object-contain"
-              />
-            </div>
-
-            <div>
-              <p className="font-semibold text-white">
-                {about.businessName || "Gavika Furnitech"}
-              </p>
-              <p className="mt-2 text-sm leading-6 text-[#b5aba0]">
-                Custom furniture designed and crafted around your space.
-              </p>
-              <div className="flex items-center gap-4 mt-4 text-xs text-[#d8bd91]">
-                <Link href="/furniture" className="hover:underline">
-                  Browse Designs
-                </Link>
-                <span>•</span>
-                <Link href="/custom-furniture" className="hover:underline">
-                  Custom Orders
-                </Link>
-                <span>•</span>
-                <Link href="/about" className="hover:underline">
-                  About Us
-                </Link>
-              </div>
-            </div>
-
-            <div>
-              <p className="font-semibold text-white">Contact</p>
-              {about.helpline && (
-                <p className="mt-2 text-sm">{about.helpline}</p>
-              )}
-              {about.email && <p className="mt-1 text-sm">{about.email}</p>}
-              {showAddress && about.address && (
-                <p className="mt-1 text-xs text-white/60">{about.address}</p>
-              )}
-            </div>
-          </div>
-
-          <div className="mt-10 border-t border-white/10 pt-6 text-sm text-white/50 text-center sm:text-left">
-            © 2026 {about.businessName || "Gavika Furnitech"}. All rights reserved.
-          </div>
-        </div>
-      </footer>
+      {/* Shared Footer */}
+      <SiteFooter
+        businessName={about.businessName}
+        helpline={about.helpline}
+        email={about.email}
+        address={showAddress ? about.address : ""}
+        whatsapp={about.whatsapp}
+        instagram={about.instagram}
+      />
     </main>
   );
 }

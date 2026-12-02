@@ -1,8 +1,18 @@
 "use client";
 
-import ProductCard from "@/components/ProductCard";
-
+import HeroShowcaseCarousel from "@/components/HeroShowcaseCarousel";
+import MaterialsAtelierSection from "@/components/MaterialsAtelierSection";
+import ProductCarousel from "@/components/ProductCarousel";
 import ProductShareModal, { ShareableProduct } from "@/components/ProductShareModal";
+import RoomCategoryCarousel from "@/components/RoomCategoryCarousel";
+import SiteFooter from "@/components/SiteFooter";
+import SiteHeader from "@/components/SiteHeader";
+import TestimonialsCarousel from "@/components/TestimonialsCarousel";
+import {
+  AboutDetails,
+  DEFAULT_ABOUT_DETAILS,
+  normalizeAboutDetails,
+} from "@/data/about-data";
 import { locationData } from "@/data/locations";
 import { interleaveProductsByCategory } from "@/utils/categories";
 import {
@@ -29,11 +39,12 @@ type DbProduct = {
 
 export default function Home() {
   const router = useRouter();
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [sessionUser, setSessionUser] = useState<any>(null);
   const [userId, setUserId] = useState("");
   const [isAdmin, setIsAdmin] = useState(false);
   const [featuredProducts, setFeaturedProducts] = useState<DbProduct[]>([]);
+  const [categoryCounts, setCategoryCounts] = useState<Record<string, number>>({});
+  const [aboutDetails, setAboutDetails] = useState<AboutDetails>(DEFAULT_ABOUT_DETAILS);
   const [productsLoading, setProductsLoading] = useState(true);
   const [activeSection, setActiveSection] = useState<"home" | "about" | "contact">("home");
 
@@ -519,11 +530,28 @@ export default function Home() {
             };
           });
           // Interleave across categories so each featured card shows a different type of furniture
+          const counts: Record<string, number> = {};
+          for (const item of mapped) {
+            const cat = item.category?.trim() || "Other";
+            counts[cat] = (counts[cat] || 0) + 1;
+          }
+          setCategoryCounts(counts);
+
           const diverseFeatured = interleaveProductsByCategory(mapped);
-          setFeaturedProducts(diverseFeatured.slice(0, 6));
+          setFeaturedProducts(diverseFeatured.slice(0, 12));
         }
         setProductsLoading(false);
       });
+
+    // Fetch editable studio contact & brand details
+    fetch("/api/about", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((resData) => {
+        if (resData?.details) {
+          setAboutDetails(normalizeAboutDetails(resData.details));
+        }
+      })
+      .catch(() => {});
 
     supabase.auth.getSession().then(({ data: { session } }) => {
       if (session?.user && session?.access_token) {
@@ -592,576 +620,451 @@ export default function Home() {
     }
   }, [featuredProducts, openProductGallery, router]);
 
+  const waDigits = (aboutDetails.whatsapp || "6378575020").replace(/\D/g, "");
+  const waHref = `https://wa.me/${waDigits.length === 10 ? `91${waDigits}` : waDigits}?text=${encodeURIComponent(
+    "Hello Gavika Furnitech! I'd like to discuss custom furniture."
+  )}`;
+
   return (
     <main className="min-h-screen bg-[#f8f5ef] text-[#29251f]">
+      {/* SHARED ANNOUNCEMENT BAR & NAVBAR */}
+      <SiteHeader
+        activePage={activeSection === "contact" ? "contact" : "home"}
+        userId={userId}
+        isAdmin={isAdmin}
+        businessName={aboutDetails.businessName}
+        onSignOut={async () => {
+          await supabase.auth.signOut();
+          setSessionUser(null);
+          setUserId("");
+          setIsAdmin(false);
+        }}
+      />
 
-      {/* NAVBAR */}
-      <header className="sticky top-0 z-50 border-b border-[#ded5c8] bg-[#f8f5ef]/95 backdrop-blur">
-        <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-4 sm:py-5">
-
-          <a href="/" className="flex items-center gap-3">
-            <img
-              src="/Gavika-new-logo.png"
-              alt="Gavika Furnitech"
-              className="h-14 w-auto object-contain"
-            />
-
-            <div>
-              <p className="text-xl font-semibold tracking-wide text-[#29251f]">
-                Gavika Furnitech
-              </p>
-              <p className="text-xs tracking-[0.2em] text-[#8b6f47]">
-                PREMIUM FURNITURE
-              </p>
+      {/* EDITORIAL HERO + SHOWCASE CAROUSEL */}
+      <section id="home" className="relative overflow-hidden border-b border-[#e7dccd]/70">
+        <div className="mx-auto grid max-w-7xl items-center gap-10 lg:gap-14 px-6 pt-8 pb-16 sm:pt-12 sm:pb-20 lg:grid-cols-12 lg:px-8 lg:pt-14 lg:pb-24">
+          <div className="lg:col-span-6">
+            <div className="inline-flex items-center gap-2 rounded-full bg-[#efe7da] border border-[#ded5c8] px-3.5 py-1.5 text-[11px] font-bold uppercase tracking-[0.2em] text-[#7a5235] mb-5">
+              <span className="h-1.5 w-1.5 rounded-full bg-[#8b5e3c]" />
+              <span>Udaipur Craft Studio • Pan-India Delivery</span>
             </div>
-          </a>
 
-          <nav className="hidden items-center gap-8 text-sm font-medium md:flex">
-            <a
-              href="/"
-              onClick={(e) => {
-                setActiveSection("home");
-                if (window.location.pathname === "/") {
-                  e.preventDefault();
-                  window.scrollTo({ top: 0, behavior: "smooth" });
-                }
-              }}
-              className={`transition ${activeSection === "home"
-                ? "text-[#8b6f47] font-semibold"
-                : "hover:text-[#8b6f47]"
-                }`}
-            >
-              Home
-            </a>
-
-            <a href="/furniture" className="hover:text-[#8b6f47] transition">
-              Furniture
-            </a>
-
-            <a href="/custom-furniture" className="hover:text-[#8b6f47] transition">
-              Custom Furniture
-            </a>
-
-            <a
-              href="/about"
-              className="hover:text-[#8b6f47] transition"
-            >
-              About
-            </a>
-
-            <a
-              href="/#contact"
-              onClick={() => setActiveSection("contact")}
-              className={`transition ${activeSection === "contact"
-                ? "text-[#8b6f47] font-semibold"
-                : "hover:text-[#8b6f47]"
-                }`}
-            >
-              Contact
-            </a>
-
-            {sessionUser ? (
-              <div className="flex items-center gap-3">
-                <a
-                  href={isAdmin ? "/admin/dashboard" : "/account"}
-                  className="font-semibold text-[#8b6f47] flex items-center gap-1.5 hover:text-[#5a3927] transition"
-                >
-                  <span>👤</span>
-                  <span>{isAdmin ? "Admin Dashboard" : "My Account"}</span>
-                </a>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    await supabase.auth.signOut();
-                    setSessionUser(null);
-                    setIsAdmin(false);
-                  }}
-                  className="text-xs text-gray-400 hover:text-red-600 transition"
-                >
-                  Logout
-                </button>
-              </div>
-            ) : (
-              <a href="/login" className="hover:text-[#8b6f47]">
-                Login
-              </a>
-            )}
-          </nav>
-
-          <button
-            type="button"
-            onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-            className="md:hidden rounded-lg border border-[#ded5c8] px-3 py-2 text-xl"
-            aria-label="Open menu"
-          >
-            {mobileMenuOpen ? "✕" : "☰"}
-          </button>
-        </div>
-
-        {mobileMenuOpen && (
-          <div className="md:hidden border-t border-[#ded5c8] bg-[#f8f5ef] px-6 py-4">
-            <nav className="flex flex-col gap-4 text-sm font-medium">
-
-              <a
-                href="/"
-                onClick={(e) => {
-                  setActiveSection("home");
-                  setMobileMenuOpen(false);
-                  if (window.location.pathname === "/") {
-                    e.preventDefault();
-                    window.scrollTo({ top: 0, behavior: "smooth" });
-                  }
-                }}
-                className={`transition ${activeSection === "home"
-                  ? "text-[#8b6f47] font-semibold"
-                  : "hover:text-[#8b6f47]"
-                  }`}
-              >
-                Home
-              </a>
-
-              <a
-                href="/furniture"
-                onClick={() => setMobileMenuOpen(false)}
-                className="hover:text-[#8b6f47] transition"
-              >
-                Furniture
-              </a>
-
-              <a
-                href="/custom-furniture"
-                onClick={() => setMobileMenuOpen(false)}
-                className="hover:text-[#8b6f47] transition"
-              >
-                Custom Furniture
-              </a>
-
-              <a
-                href="/about"
-                onClick={() => setMobileMenuOpen(false)}
-                className="hover:text-[#8b6f47] transition"
-              >
-                About
-              </a>
-
-              <a
-                href="/#contact"
-                onClick={() => {
-                  setActiveSection("contact");
-                  setMobileMenuOpen(false);
-                }}
-                className={`transition ${activeSection === "contact"
-                  ? "text-[#8b6f47] font-semibold"
-                  : "hover:text-[#8b6f47]"
-                  }`}
-              >
-                Contact
-              </a>
-
-              {sessionUser ? (
-                <div className="flex flex-col gap-2 pt-2 border-t border-[#ded5c8]">
-                  <a
-                    href={isAdmin ? "/admin/dashboard" : "/account"}
-                    onClick={() => setMobileMenuOpen(false)}
-                    className="font-semibold text-[#8b6f47]"
-                  >
-                    👤 {isAdmin ? "Admin Dashboard" : "My Account"}
-                  </a>
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      await supabase.auth.signOut();
-                      setSessionUser(null);
-                      setIsAdmin(false);
-                      setMobileMenuOpen(false);
-                    }}
-                    className="text-left text-xs text-red-600 hover:underline"
-                  >
-                    Logout
-                  </button>
-                </div>
-              ) : (
-                <a
-                  href="/login"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="hover:text-[#8b6f47]"
-                >
-                  Login
-                </a>
-              )}
-            </nav>
-          </div>
-        )}
-      </header>
-
-      {/* HERO */}
-      <section id="home" className="overflow-hidden">
-        <div className="mx-auto grid max-w-7xl items-center gap-12 px-6 pt-6 pb-16 sm:pt-8 sm:pb-20 lg:grid-cols-2 lg:px-8 lg:pt-10 lg:pb-24">
-
-          <div>
-            <p className="mb-5 text-sm font-semibold uppercase tracking-[0.25em] text-[#8b5e3c]">
-              Custom Furniture • Udaipur
-            </p>
-
-            <h1 className="max-w-3xl text-5xl font-semibold leading-[1.05] tracking-tight sm:text-6xl lg:text-7xl">
-              Furniture Made
-              <span className="block text-[#8b5e3c]">
+            <h1 className="max-w-2xl font-serif text-4xl sm:text-5xl lg:text-[3.85rem] font-semibold leading-[1.08] tracking-tight text-[#29251f]">
+              Furniture Made{" "}
+              <span className="italic font-medium text-[#8b5e3c] block sm:inline">
                 For Your Space.
               </span>
             </h1>
 
-            <p className="mt-7 max-w-xl text-lg leading-8 text-[#625b52]">
-              Custom-designed. Professionally crafted. Quality checked.
-              Delivered to your doorstep.
+            <p className="mt-6 max-w-xl text-base sm:text-lg leading-relaxed text-[#625b52]">
+              Handcrafted solid-wood designs and bespoke custom furniture built around your exact floorplan, finish preferences, and daily comfort.
             </p>
 
-            <div className="mt-9 flex flex-wrap gap-4">
-              <a
+            <div className="mt-8 flex flex-wrap items-center gap-3.5">
+              <Link
                 href="/furniture"
-                className="rounded-full bg-[#29251f] px-7 py-3.5 text-sm font-semibold text-white transition hover:bg-[#8b5e3c]"
+                className="inline-flex items-center gap-2 rounded-full bg-[#29251f] px-7 py-3.5 text-sm font-semibold text-white transition hover:bg-[#7a5235] shadow-md hover:shadow-lg"
               >
-                Explore Furniture
-              </a>
-
-              <a
-                href="/custom-furniture" className="rounded-full border border-[#29251f] px-7 py-3.5 text-sm font-semibold transition hover:bg-[#29251f] hover:text-white"
-              >
-                Create Custom Furniture
-              </a>
-            </div>
-
-            <div className="mt-12 flex gap-8 border-t border-[#ded5c8] pt-7">
-              <div>
-                <p className="text-2xl font-semibold">Custom</p>
-                <p className="mt-1 text-sm text-[#746c62]">
-                  Made for you
-                </p>
-              </div>
-
-              <div>
-                <p className="text-2xl font-semibold">Quality</p>
-                <p className="mt-1 text-sm text-[#746c62]">
-                  Checked before delivery
-                </p>
-              </div>
-
-              <div>
-                <p className="text-2xl font-semibold">Udaipur</p>
-                <p className="mt-1 text-sm text-[#746c62]">
-                  Rajasthan
-                </p>
-              </div>
-            </div>
-          </div>
-
-          {/* HERO LOGO / BRAND */}
-          <div className="flex justify-center">
-            <div className="flex aspect-square w-full max-w-lg items-center justify-center rounded-[2rem] bg-white p-10 shadow-xl">
-              <img
-                src="/Gavika-new-logo.png"
-                alt="Gavika Furnitech Logo"
-                className="max-h-full max-w-full object-contain"
-              />
-            </div>
-          </div>
-
-        </div>
-      </section>
-
-
-      {/* FEATURED DESIGNS */}
-      <section className="mx-auto max-w-7xl px-6 py-20 lg:px-8">
-
-        <div className="text-center">
-          <p className="text-sm font-semibold uppercase tracking-[0.2em] text-[#8b5e3c]">
-            Featured Designs
-          </p>
-
-          <h2 className="mt-3 text-4xl font-semibold tracking-tight">
-            Made to look beautiful. Built to last.
-          </h2>
-        </div>
-
-        {productsLoading ? (
-          <div className="mt-12 grid gap-8 sm:grid-cols-2 lg:grid-cols-3">
-            {[1, 2, 3].map((n) => (
-              <div key={n} className="rounded-3xl bg-[#eee8de] animate-pulse h-80" />
-            ))}
-          </div>
-        ) : featuredProducts.length === 0 ? (
-          <div className="mt-12 text-center py-12 bg-white rounded-3xl border border-[#e7dccd]">
-            <p className="text-gray-500 text-sm">No catalogue designs published yet.</p>
-          </div>
-        ) : (
-          <div className="mt-12 grid gap-8 sm:grid-cols-2 lg:grid-cols-3">
-            {featuredProducts.map((product) => (
-              <ProductCard
-                key={product.id || product.name}
-                product={product}
-                onView={(activeIndex) =>
-                  openProductGallery(product, activeIndex)
-                }
-                onBuyNow={() => handleBuyNow(product)}
-                onShare={(p) => setShareProduct(p as any)}
-              />
-            ))}
-          </div>
-        )}
-
-        <div className="mt-12 text-center">
-          <a
-            href="/furniture"
-            className="inline-flex items-center gap-2 rounded-full border border-[#cfc4b5] bg-white px-8 py-3.5 text-sm font-semibold text-[#29251f] transition hover:bg-[#29251f] hover:text-white shadow-xs"
-          >
-            <span>Explore All Furniture Designs</span>
-            <span>→</span>
-          </a>
-        </div>
-      </section>
-
-      {/* CUSTOM FURNITURE */}
-      <section id="custom" className="bg-[#29251f] text-white">
-        <div className="mx-auto max-w-7xl px-6 py-24 lg:px-8">
-
-          <div className="grid gap-12 lg:grid-cols-2 lg:items-center">
-
-            <div>
-              <p className="text-sm font-semibold uppercase tracking-[0.2em] text-[#d5ad84]">
-                Custom Furniture
-              </p>
-
-              <h2 className="mt-5 text-4xl font-semibold tracking-tight sm:text-5xl">
-                Have an idea?
-                <span className="block text-[#d5ad84]">
-                  Let&apos;s build it.
-                </span>
-              </h2>
-
-              <p className="mt-6 max-w-xl text-lg leading-8 text-[#d2c9be]">
-                Share your requirements, dimensions, reference images or
-                sketches. Our team will review your request and prepare a
-                quotation and design for you.
-              </p>
+                <span>Explore Collection</span>
+                <span>→</span>
+              </Link>
 
               <Link
-                href="/custom-furniture" className="mt-9 inline-flex rounded-full bg-white px-7 py-3.5 text-sm font-semibold text-[#29251f] transition hover:bg-[#d5ad84]"
+                href="/custom-furniture"
+                className="inline-flex items-center gap-2 rounded-full border border-[#c8b8a3] bg-white px-7 py-3.5 text-sm font-semibold text-[#29251f] transition hover:bg-[#29251f] hover:text-white shadow-2xs"
               >
-                Submit Custom Request →
+                <span>Design Custom Piece</span>
               </Link>
             </div>
 
-            <div className="rounded-[2rem] border border-white/10 bg-white/5 p-8">
+            {/* Trust Stats Row */}
+            <div className="mt-10 grid grid-cols-3 gap-4 sm:gap-8 border-t border-[#ded5c8] pt-7">
+              <div>
+                <p className="font-serif text-xl sm:text-2xl font-bold text-[#29251f]">
+                  Custom
+                </p>
+                <p className="mt-0.5 text-xs sm:text-sm text-[#746c62]">
+                  Tailored to your dimensions
+                </p>
+              </div>
 
-              <p className="text-sm font-semibold uppercase tracking-wider text-[#d5ad84]">
-                Your Custom Project
-              </p>
+              <div>
+                <p className="font-serif text-xl sm:text-2xl font-bold text-[#29251f]">
+                  5-Stage QC
+                </p>
+                <p className="mt-0.5 text-xs sm:text-sm text-[#746c62]">
+                  Video check before dispatch
+                </p>
+              </div>
 
-              <div className="mt-8 space-y-5">
-
-                {[
-                  ["01", "Tell us your requirement"],
-                  ["02", "Get quotation & design"],
-                  ["03", "Approve your project"],
-                  ["04", "Pay 30% advance"],
-                  ["05", "Production begins"],
-                ].map(([number, text]) => (
-                  <div
-                    key={number}
-                    className="flex items-center gap-5 border-b border-white/10 pb-5"
-                  >
-                    <span className="text-sm text-[#d5ad84]">
-                      {number}
-                    </span>
-
-                    <span className="font-medium">
-                      {text}
-                    </span>
-                  </div>
-                ))}
-
+              <div>
+                <p className="font-serif text-xl sm:text-2xl font-bold text-[#29251f]">
+                  Udaipur
+                </p>
+                <p className="mt-0.5 text-xs sm:text-sm text-[#746c62]">
+                  Master woodcraft studio
+                </p>
               </div>
             </div>
+          </div>
 
+          {/* RIGHT COLUMN: AUTO-PLAYING INTERIOR & CRAFT CAROUSEL */}
+          <div className="lg:col-span-6">
+            <HeroShowcaseCarousel />
           </div>
         </div>
       </section>
 
-      {/* PROCESS */}
-      <section id="process" className="bg-[#efe8dc]">
-        <div className="mx-auto max-w-7xl px-6 py-20 lg:px-8">
+      {/* TRUST & QUALITY GUARANTEES STRIP */}
+      <section className="border-b border-[#ded5c8] bg-white/80">
+        <div className="mx-auto max-w-7xl px-6 py-7 lg:px-8 grid grid-cols-2 lg:grid-cols-4 gap-5">
+          {[
+            {
+              title: "Seasoned Solid Wood",
+              sub: "Kiln-dried Teak & Sheesham frames",
+              icon: (
+                <svg className="w-5 h-5 text-[#7a5235]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M12 2L2 7l10 5 10-5-10-5z" />
+                  <path d="M2 17l10 5 10-5" />
+                  <path d="M2 12l10 5 10-5" />
+                </svg>
+              ),
+            },
+            {
+              title: "Exact Space Fit",
+              sub: "Customize size, fabric & wood polish",
+              icon: (
+                <svg className="w-5 h-5 text-[#7a5235]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
+                </svg>
+              ),
+            },
+            {
+              title: "Pre-Dispatch Video",
+              sub: "Inspect your finished piece live",
+              icon: (
+                <svg className="w-5 h-5 text-[#7a5235]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+                  <polygon points="23 7 16 12 23 17 23 7" />
+                  <rect x="1" y="5" width="15" height="14" rx="2" ry="2" />
+                </svg>
+              ),
+            },
+            {
+              title: "5-Year Warranty",
+              sub: "Protected structural joinery coverage",
+              icon: (
+                <svg className="w-5 h-5 text-[#7a5235]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+                </svg>
+              ),
+            },
+          ].map((item) => (
+            <div key={item.title} className="flex items-start gap-3.5">
+              <div className="h-10 w-10 rounded-xl bg-[#faf7f2] border border-[#e7dccd] flex items-center justify-center shrink-0 shadow-2xs">
+                {item.icon}
+              </div>
+              <div>
+                <p className="text-xs sm:text-sm font-bold text-[#29251f]">
+                  {item.title}
+                </p>
+                <p className="text-[11px] sm:text-xs text-[#746c62] mt-0.5">
+                  {item.sub}
+                </p>
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
 
-          <div className="text-center">
-            <p className="text-sm font-semibold uppercase tracking-[0.2em] text-[#8b5e3c]">
-              Our Process
+      {/* SHOP BY SPACE / ROOM CATEGORY CAROUSEL */}
+      <RoomCategoryCarousel categoryCounts={categoryCounts} />
+
+      {/* FEATURED DESIGNS INTERACTIVE CAROUSEL */}
+      <section className="mx-auto max-w-7xl px-6 py-12 sm:py-16 lg:px-8">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-8">
+          <div>
+            <p className="text-xs font-bold uppercase tracking-[0.22em] text-[#8b5e3c]">
+              Featured Collection
             </p>
-
-            <h2 className="mt-3 text-4xl font-semibold">
-              From idea to your doorstep
+            <h2 className="mt-1.5 text-3xl sm:text-4xl font-serif font-semibold tracking-tight text-[#29251f]">
+              Made to Look Beautiful. Built to Last.
             </h2>
           </div>
 
-          <div className="mt-12 grid gap-5 md:grid-cols-5">
+          <Link
+            href="/furniture"
+            className="inline-flex items-center gap-2 self-start sm:self-auto rounded-full border border-[#cfc4b5] bg-white px-5 py-2.5 text-xs sm:text-sm font-semibold text-[#29251f] transition hover:bg-[#29251f] hover:text-white shadow-2xs"
+          >
+            <span>View All Catalogue</span>
+            <span>→</span>
+          </Link>
+        </div>
 
-            {[
-              "Requirement",
-              "Design & Drawing",
-              "Manufacturing",
-              "Quality Check",
-              "Delivery",
-            ].map((step, index) => (
-              <div
-                key={step}
-                className="rounded-3xl bg-[#f8f5ef] p-6 text-center"
-              >
-                <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-[#29251f] text-sm font-semibold text-white">
-                  {index + 1}
-                </div>
+        <ProductCarousel
+          products={featuredProducts}
+          loading={productsLoading}
+          onView={(product, activeIndex) =>
+            openProductGallery(product as DbProduct, activeIndex)
+          }
+          onBuyNow={(product) => handleBuyNow(product as DbProduct)}
+          onShare={(product) => setShareProduct(product as ShareableProduct)}
+        />
+      </section>
 
-                <h3 className="mt-5 font-semibold">
-                  {step}
-                </h3>
+      {/* BESPOKE CUSTOM FURNITURE STUDIO */}
+      <section id="custom" className="bg-[#221d17] text-white relative overflow-hidden">
+        <div className="mx-auto max-w-7xl px-6 py-20 lg:py-24 lg:px-8 relative z-10">
+          <div className="grid gap-12 lg:grid-cols-2 lg:items-center">
+            <div>
+              <span className="inline-flex items-center gap-2 rounded-full bg-white/10 border border-white/15 px-3.5 py-1 text-[11px] font-bold uppercase tracking-[0.2em] text-[#d5ad84]">
+                <span className="h-1.5 w-1.5 rounded-full bg-[#d5ad84]" />
+                <span>Bespoke Custom Studio</span>
+              </span>
+
+              <h2 className="mt-5 font-serif text-4xl font-semibold tracking-tight sm:text-5xl leading-tight">
+                Have an idea?{" "}
+                <span className="block italic text-[#d5ad84]">
+                  Let&apos;s build it around your room.
+                </span>
+              </h2>
+
+              <p className="mt-6 max-w-xl text-base sm:text-lg leading-8 text-[#d2c9be]">
+                Share your requirements, exact room dimensions, Pinterest inspiration, or hand sketches. Our craftsmen prepare your drawing, quotation, and tailored material samples.
+              </p>
+
+              <div className="mt-9 flex flex-wrap gap-3.5">
+                <Link
+                  href="/custom-furniture"
+                  className="inline-flex items-center gap-2 rounded-full bg-[#d8bd91] px-7 py-3.5 text-sm font-bold text-[#221d17] transition hover:bg-white shadow-lg"
+                >
+                  <span>Submit Custom Request</span>
+                  <span>→</span>
+                </Link>
+                <a
+                  href={waHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-2 rounded-full border border-white/25 bg-white/5 hover:bg-white/15 px-6 py-3.5 text-sm font-semibold text-white transition"
+                >
+                  <svg className="w-4 h-4 text-[#d5ad84]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
+                  </svg>
+                  <span>Share Sketch on WhatsApp</span>
+                </a>
               </div>
-            ))}
+            </div>
 
+            <div className="rounded-[2rem] border border-white/15 bg-white/5 backdrop-blur-sm p-7 sm:p-9 shadow-2xl">
+              <p className="text-xs font-bold uppercase tracking-[0.2em] text-[#d5ad84]">
+                Your Custom Build Roadmap
+              </p>
+
+              <div className="mt-7 space-y-4">
+                {[
+                  ["01", "Tell us your requirement", "Dimensions, wood preference & reference photo"],
+                  ["02", "Get quotation & 2D drawing", "Transparent breakdown reviewed with you"],
+                  ["03", "Approve design & finish", "Confirm polish shade & fabric swatch"],
+                  ["04", "Pay 30% booking advance", "Tracked transparently inside My Account"],
+                  ["05", "Crafting & quality dispatch", "Video check before doorstep delivery"],
+                ].map(([number, title, desc]) => (
+                  <div
+                    key={number}
+                    className="flex items-start gap-4 border-b border-white/10 pb-4 last:border-b-0 last:pb-0"
+                  >
+                    <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#d5ad84]/20 border border-[#d5ad84]/40 text-xs font-bold text-[#d5ad84]">
+                      {number}
+                    </span>
+                    <div>
+                      <p className="font-semibold text-sm sm:text-base text-white">
+                        {title}
+                      </p>
+                      <p className="text-xs text-white/60 mt-0.5">{desc}</p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
           </div>
         </div>
       </section>
 
-      {/* CONTACT */}
-      <section id="contact" className="mx-auto max-w-7xl px-6 py-20 lg:px-8">
-
-        <div className="rounded-[2rem] bg-[#d9c4aa] p-8 sm:p-12 lg:p-16">
-
-          <div className="grid gap-10 lg:grid-cols-2 lg:items-center">
-
+      {/* PROCESS TIMELINE */}
+      <section id="process" className="bg-[#efe8dc] border-y border-[#ded5c8]">
+        <div className="mx-auto max-w-7xl px-6 py-16 sm:py-20 lg:px-8">
+          <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-12">
             <div>
-              <p className="text-sm font-semibold uppercase tracking-[0.2em] text-[#765034]">
+              <p className="text-xs font-bold uppercase tracking-[0.22em] text-[#8b5e3c]">
+                Our Workshop Process
+              </p>
+              <h2 className="mt-2 text-3xl sm:text-4xl font-serif font-semibold text-[#29251f]">
+                From Idea to Your Doorstep
+              </h2>
+            </div>
+
+            <Link
+              href="/about"
+              className="inline-flex items-center gap-2 self-start md:self-auto text-xs sm:text-sm font-semibold text-[#7a5235] hover:text-[#29251f] transition underline underline-offset-4"
+            >
+              <span>See Workshop Stage Photos</span>
+              <span>↗</span>
+            </Link>
+          </div>
+
+          <div className="grid gap-5 sm:grid-cols-2 md:grid-cols-5">
+            {[
+              {
+                title: "Requirement",
+                desc: "Room sizing, wood choice & inspiration discussion",
+              },
+              {
+                title: "Design & Drawing",
+                desc: "Concept layout & exact structural measurements",
+              },
+              {
+                title: "Manufacturing",
+                desc: "Precision joinery, carving & hand-sanded polish",
+              },
+              {
+                title: "Quality Check",
+                desc: "Multi-stage workshop audit & video preview",
+              },
+              {
+                title: "Safe Delivery",
+                desc: "Multi-layer foam crating & home placement",
+              },
+            ].map((step, index) => (
+              <div
+                key={step.title}
+                className="rounded-3xl bg-[#f8f5ef] border border-[#e0d4c3] p-6 shadow-2xs hover:shadow-md hover:-translate-y-1 transition-all duration-300"
+              >
+                <div className="flex h-11 w-11 items-center justify-center rounded-full bg-[#29251f] text-xs font-bold text-[#d8bd91]">
+                  0{index + 1}
+                </div>
+
+                <h3 className="mt-4 font-serif text-lg font-semibold text-[#29251f]">
+                  {step.title}
+                </h3>
+                <p className="mt-1.5 text-xs text-[#6e6459] leading-relaxed">
+                  {step.desc}
+                </p>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* INTERACTIVE MATERIALS & FINISHES ATELIER */}
+      <MaterialsAtelierSection />
+
+      {/* TESTIMONIALS CAROUSEL */}
+      <TestimonialsCarousel />
+
+      {/* CONTACT STUDIO */}
+      <section id="contact" className="mx-auto max-w-7xl px-6 pb-20 pt-4 lg:px-8">
+        <div className="rounded-[2rem] bg-gradient-to-br from-[#e2d0b9] to-[#d5bea0] p-7 sm:p-12 lg:p-14 border border-[#c9b090] shadow-md">
+          <div className="grid gap-10 lg:grid-cols-2 lg:items-center">
+            <div>
+              <p className="text-xs font-bold uppercase tracking-[0.22em] text-[#6d472b]">
                 Start Your Project
               </p>
 
-              <h2 className="mt-4 text-4xl font-semibold tracking-tight">
-                Let&apos;s create furniture made for you.
+              <h2 className="mt-3 font-serif text-3xl sm:text-4xl font-semibold tracking-tight text-[#29251f]">
+                Let&apos;s Create Furniture Made for You.
               </h2>
 
-              <p className="mt-5 max-w-xl leading-7 text-[#5e5144]">
-                Tell us what you need and our team will get back to you
-                with the next steps.
+              <p className="mt-4 max-w-xl text-sm sm:text-base leading-7 text-[#4e4237]">
+                Tell us what your space needs — our studio consultants will recommend wood species, finishes, sizing, and pricing right away.
               </p>
+
+              <div className="mt-7 flex flex-wrap gap-3">
+                <Link
+                  href="/custom-furniture"
+                  className="inline-flex items-center gap-2 rounded-full bg-[#29251f] px-6 py-3 text-xs sm:text-sm font-semibold text-white hover:bg-[#7a5235] transition shadow-sm"
+                >
+                  <span>Start Custom Request</span>
+                  <span>→</span>
+                </Link>
+                <Link
+                  href="/about"
+                  className="inline-flex items-center gap-2 rounded-full bg-white/80 hover:bg-white px-6 py-3 text-xs sm:text-sm font-semibold text-[#29251f] border border-[#b99f80] transition"
+                >
+                  <span>About Our Studio</span>
+                </Link>
+              </div>
             </div>
 
-            <div className="rounded-3xl bg-[#f8f5ef] p-7">
-
-              <div className="space-y-5 text-sm">
-
+            <div className="rounded-3xl bg-[#f8f5ef] p-7 border border-[#e7dccd] shadow-sm">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 text-sm">
                 <div>
-                  <p className="text-xs uppercase tracking-wider text-[#8b5e3c]">
-                    Owners
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-[#8b5e3c]">
+                    Founders
                   </p>
-
-                  <p className="mt-1 font-semibold">
-                    Tejas Chouhan &amp; Ankit Lohar
+                  <p className="mt-1 font-semibold text-[#29251f]">
+                    {aboutDetails.ownerName || "Tejas Chouhan & Ankit Lohar"}
                   </p>
                 </div>
 
                 <div>
-                  <p className="text-xs uppercase tracking-wider text-[#8b5e3c]">
-                    Location
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-[#8b5e3c]">
+                    Studio Location
                   </p>
-
-                  <p className="mt-1 font-semibold">
-                    Udaipur, Rajasthan
+                  <p className="mt-1 font-semibold text-[#29251f]">
+                    {aboutDetails.address || "Udaipur, Rajasthan"}
                   </p>
                 </div>
 
                 <div>
-                  <p className="text-xs uppercase tracking-wider text-[#8b5e3c]">
-                    WhatsApp / Phone
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-[#8b5e3c]">
+                    WhatsApp / Helpline
                   </p>
-
                   <a
-                    href="tel:6378575020"
-                    className="mt-1 block font-semibold hover:text-[#8b5e3c]"
+                    href={`tel:${(aboutDetails.helpline || "6378575020").replace(/[^\d+]/g, "")}`}
+                    className="mt-1 block font-semibold text-[#29251f] hover:text-[#8b5e3c]"
                   >
-                    6378575020
+                    {aboutDetails.helpline || "6378575020"}
                   </a>
                 </div>
 
                 <div>
-                  <p className="text-xs uppercase tracking-wider text-[#8b5e3c]">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-[#8b5e3c]">
                     Email
                   </p>
-
                   <a
-                    href="mailto:gavikafurnitech@gmail.com"
-                    className="mt-1 block font-semibold hover:text-[#8b5e3c]"
+                    href={`mailto:${aboutDetails.email || "gavikafurnitech@gmail.com"}`}
+                    className="mt-1 block font-semibold text-[#29251f] hover:text-[#8b5e3c] truncate"
                   >
-                    gavikafurnitech@gmail.com
+                    {aboutDetails.email || "gavikafurnitech@gmail.com"}
                   </a>
                 </div>
-
               </div>
 
               <a
-                href="https://wa.me/916378575020"
+                href={waHref}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="mt-7 block w-full rounded-full bg-[#29251f] px-6 py-3.5 text-center text-sm font-semibold text-white transition hover:bg-[#8b5e3c]"
+                className="mt-7 flex items-center justify-center gap-2 w-full rounded-full bg-[#29251f] px-6 py-3.5 text-center text-sm font-semibold text-white transition hover:bg-[#7a5235] shadow-sm"
               >
-                WhatsApp Us
+                <svg className="w-4 h-4 text-[#d8bd91]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
+                </svg>
+                <span>WhatsApp Our Design Team</span>
               </a>
-
             </div>
           </div>
         </div>
       </section>
 
-      {/* FOOTER */}
-      <footer className="border-t border-[#3c3730] bg-[#29251f] text-[#d8d0c5]">
-
-        <div className="mx-auto max-w-7xl px-6 py-10 lg:px-8">
-
-          <div className="grid gap-8 md:grid-cols-3">
-
-            <div>
-              <img
-                src="/Gavika-new-logo.png"
-                alt="Gavika Furnitech"
-                className="h-20 w-auto rounded-lg object-contain"
-              />
-            </div>
-
-            <div>
-              <p className="font-semibold text-white">
-                Gavika Furnitech
-              </p>
-
-              <p className="mt-2 text-sm leading-6">
-                Custom furniture designed and crafted around your space.
-              </p>
-            </div>
-
-            <div>
-              <p className="font-semibold text-white">
-                Contact
-              </p>
-
-              <p className="mt-2 text-sm">
-                6378575020
-              </p>
-
-              <p className="mt-1 text-sm">
-                gavikafurnitech@gmail.com
-              </p>
-            </div>
-
-          </div>
-
-          <div className="mt-8 border-t border-white/10 pt-6 text-sm">
-            © 2026 Gavika Furnitech. All rights reserved.
-          </div>
-
-        </div>
-      </footer>
+      {/* SHARED LUXURY FOOTER & FLOATING WHATSAPP */}
+      <SiteFooter
+        businessName={aboutDetails.businessName}
+        helpline={aboutDetails.helpline}
+        email={aboutDetails.email}
+        address={aboutDetails.address}
+        whatsapp={aboutDetails.whatsapp}
+        instagram={aboutDetails.instagram}
+        hideFloatingWhatsapp={Boolean(galleryProduct || checkoutProduct || shareProduct)}
+      />
 
       {/* Product Gallery Modal (High-Res Multi-Image Viewer, Full Uncropped Photo View) */}
       {galleryProduct && (

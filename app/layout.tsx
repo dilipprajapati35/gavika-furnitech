@@ -1,16 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
-
-const geistSans = Geist({
-  variable: "--font-geist-sans",
-  subsets: ["latin"],
-});
-
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
-  subsets: ["latin"],
-});
 
 export const viewport: Viewport = {
   width: "device-width",
@@ -19,18 +8,23 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
-  title: "Gavika Furnitech | Premium Furniture",
-  description: "Bespoke & contemporary furniture crafted for modern living spaces.",
+  title: "Gavika Furnitech | Bespoke & Luxury Solid Wood Furniture",
+  description:
+    "Handcrafted solid wood furniture and custom interior pieces crafted in Udaipur, Rajasthan. Quality checked and delivered across India.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
       lang="en"
-      className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
+      data-scroll-behavior="smooth"
+      className="h-full antialiased"
       suppressHydrationWarning
     >
-      <body className="min-h-full flex flex-col" suppressHydrationWarning>
+      <body
+        className="min-h-full flex flex-col bg-[#f8f5ef] text-[#29251f] font-sans selection:bg-[#8b5e3c] selection:text-white"
+        suppressHydrationWarning
+      >
         {children}
       </body>
     </html>
