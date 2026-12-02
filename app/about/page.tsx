@@ -4,8 +4,11 @@ import {
   AboutDetails,
   DEFAULT_ABOUT_DETAILS,
   getStoredAboutDetails,
+  normalizeAboutDetails,
+  saveStoredAboutDetails,
 } from "@/data/about-data";
 import { supabase } from "@/utils/supabase/client";
+import type { User } from "@supabase/supabase-js";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -13,13 +16,30 @@ import { useEffect, useState } from "react";
 export default function AboutPage() {
   const router = useRouter();
   const [about, setAbout] = useState<AboutDetails>(DEFAULT_ABOUT_DETAILS);
-  const [sessionUser, setSessionUser] = useState<any>(null);
+  const [sessionUser, setSessionUser] = useState<User | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   useEffect(() => {
-    // Load stored about details if customized in local browser
-    setAbout(getStoredAboutDetails());
+    let active = true;
+
+    // Load stored about details asynchronously after hydration for instant display, then sync server settings
+    Promise.resolve().then(() => {
+      if (active) setAbout(getStoredAboutDetails());
+    });
+
+    fetch("/api/about", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (active && data?.details) {
+          const normalized = normalizeAboutDetails(data.details);
+          setAbout(normalized);
+          saveStoredAboutDetails(normalized);
+        }
+      })
+      .catch(() => {
+        // Fallback to local/default
+      });
 
     // Listen to storage events so changes in admin editor sync instantly
     const handleStorage = (e: StorageEvent) => {
@@ -32,33 +52,62 @@ export default function AboutPage() {
     };
     window.addEventListener("storage", handleStorage);
 
+    const checkAdmin = (userId: string | undefined) => {
+      if (!userId) {
+        setIsAdmin(false);
+        return;
+      }
+      supabase
+        .from("admin_users")
+        .select("user_id")
+        .eq("user_id", userId)
+        .maybeSingle()
+        .then(({ data }) => {
+          if (active) setIsAdmin(Boolean(data));
+        });
+    };
+
     // Check user auth & admin status
     supabase.auth.getSession().then(({ data: { session } }) => {
+      if (!active) return;
       setSessionUser(session?.user || null);
-      if (session?.user) {
-        supabase
-          .from("admin_users")
-          .select("email")
-          .eq("email", session.user.email)
-          .single()
-          .then(({ data }) => {
-            if (data) setIsAdmin(true);
-          });
-      }
+      checkAdmin(session?.user?.id);
     });
 
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (!active) return;
       setSessionUser(session?.user || null);
-      if (!session?.user) setIsAdmin(false);
+      checkAdmin(session?.user?.id);
     });
 
     return () => {
+      active = false;
       window.removeEventListener("storage", handleStorage);
       subscription.unsubscribe();
     };
   }, []);
+
+  useEffect(() => {
+    if (typeof document !== "undefined" && about.businessName) {
+      document.title = `About — ${about.businessName}`;
+    }
+  }, [about.businessName]);
+
+  const vis = about.visibility || {};
+  const showOverview = vis.overview !== false;
+  const showContacts = vis.contacts !== false;
+  const showHeroTagline = vis.heroTagline !== false;
+  const showOwner = vis.owner !== false;
+  const showAddress = vis.address !== false;
+  const showPhilosophy = vis.philosophy !== false;
+  const showMaterials =
+    vis.materials !== false &&
+    about.materials.some((m) => m.title.trim() || m.text.trim());
+  const showProcess = vis.process !== false;
+  const showCustomDesign = vis.customDesign !== false;
+  const showAssurance = vis.assurance !== false;
 
   const cleanPhone = (about.helpline || "6378575020").replace(/[^\d+]/g, "");
   const waDigits = (about.whatsapp || "6378575020").replace(/\D/g, "");
@@ -253,17 +302,33 @@ export default function AboutPage() {
       {/* Hero Section */}
       <section className="mx-auto max-w-7xl px-6 pt-12 pb-14 sm:pt-16 sm:pb-20">
         <div className="max-w-4xl">
-          <div className="inline-flex items-center gap-2 rounded-full bg-[#f0e7dc] border border-[#ded5c8] px-3.5 py-1 text-xs font-semibold uppercase tracking-wider text-[#7a5235] mb-5">
-            <span>✨</span> About {about.businessName}
+          <div className="flex flex-wrap items-center gap-3 mb-5">
+            <div className="inline-flex items-center gap-2 rounded-full bg-[#f0e7dc] border border-[#ded5c8] px-3.5 py-1 text-xs font-semibold uppercase tracking-wider text-[#7a5235]">
+              <span>✨</span> About {about.businessName || "Gavika Furnitech"}
+            </div>
+
+            {isAdmin && (
+              <Link
+                href="/admin/dashboard?tab=about"
+                className="inline-flex items-center gap-1.5 rounded-full bg-[#29251f] hover:bg-[#7a5235] text-white px-3.5 py-1 text-xs font-semibold transition shadow-xs"
+              >
+                <span>✏️</span>
+                <span>Edit About Page</span>
+              </Link>
+            )}
           </div>
 
-          <h1 className="text-4xl sm:text-5xl md:text-6xl font-serif font-bold text-[#29251f] leading-tight">
-            {about.heroTagline || "Thoughtful furniture, made for the way you live."}
-          </h1>
+          {showHeroTagline && (
+            <h1 className="text-4xl sm:text-5xl md:text-6xl font-serif font-bold text-[#29251f] leading-tight">
+              {about.heroTagline || "Thoughtful furniture, made for the way you live."}
+            </h1>
+          )}
 
-          <p className="mt-6 text-lg sm:text-xl text-[#746c62] leading-relaxed max-w-3xl">
-            {about.overviewStory}
-          </p>
+          {showOverview && (
+            <p className="mt-6 text-lg sm:text-xl text-[#746c62] leading-relaxed max-w-3xl">
+              {about.overviewStory}
+            </p>
+          )}
         </div>
 
         {/* Highlights Bar */}
@@ -303,140 +368,163 @@ export default function AboutPage() {
       </section>
 
       {/* Overview & Contact Grid */}
-      <section className="mx-auto max-w-7xl px-6 py-10 sm:py-14">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-          {/* Left Column: Brand Story */}
-          <div className="lg:col-span-7 bg-white rounded-3xl p-7 sm:p-10 border border-[#ded5c8] shadow-xs space-y-6">
-            <span className="text-xs font-bold tracking-widest text-[#9a7748] uppercase">
-              Heritage & Craft
-            </span>
-            <h2 className="text-2xl sm:text-3xl font-serif font-bold text-[#29251f]">
-              {about.overviewHeading || `About ${about.businessName}`}
-            </h2>
-            <p className="text-sm sm:text-base text-[#5a5248] leading-relaxed">
-              {about.overviewStory}
-            </p>
-            <p className="text-sm sm:text-base text-[#5a5248] leading-relaxed">
-              From contemporary minimalist living rooms to regal handcrafted bed frames, every item is measured, carved, sanded, and inspected by experienced carpenters with a lifelong dedication to the craft.
-            </p>
+      {(showOverview || showContacts) && (
+        <section className="mx-auto max-w-7xl px-6 py-10 sm:py-14">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+            {/* Left Column: Brand Story */}
+            {showOverview && (
+              <div
+                className={`${
+                  showContacts ? "lg:col-span-7" : "lg:col-span-12"
+                } bg-white rounded-3xl p-7 sm:p-10 border border-[#ded5c8] shadow-xs space-y-6`}
+              >
+                <span className="text-xs font-bold tracking-widest text-[#9a7748] uppercase">
+                  Heritage & Craft
+                </span>
+                <h2 className="text-2xl sm:text-3xl font-serif font-bold text-[#29251f]">
+                  {about.overviewHeading || `About ${about.businessName}`}
+                </h2>
+                <p className="text-sm sm:text-base text-[#5a5248] leading-relaxed">
+                  {about.overviewStory}
+                </p>
+                <p className="text-sm sm:text-base text-[#5a5248] leading-relaxed">
+                  From contemporary minimalist living rooms to regal handcrafted bed frames, every item is measured, carved, sanded, and inspected by experienced carpenters with a lifelong dedication to the craft.
+                </p>
 
-            {about.ownerName && (
-              <div className="pt-6 border-t border-[#f0e6d8] flex items-center gap-4">
-                <div className="w-12 h-12 rounded-full bg-[#f5efe6] border border-[#ded5c8] flex items-center justify-center text-xl">
-                  🪵
-                </div>
+                {showOwner && about.ownerName && (
+                  <div className="pt-6 border-t border-[#f0e6d8] flex items-center gap-4">
+                    <div className="w-12 h-12 rounded-full bg-[#f5efe6] border border-[#ded5c8] flex items-center justify-center text-xl">
+                      🪵
+                    </div>
+                    <div>
+                      <p className="text-sm font-bold text-[#29251f]">{about.ownerName}</p>
+                      <p className="text-xs text-[#8b6f47]">Founder & Master Craftsman</p>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Right Column: Direct Contact Card */}
+            {showContacts && (
+              <div
+                className={`${
+                  showOverview ? "lg:col-span-5" : "lg:col-span-12"
+                } bg-[#29251f] text-white rounded-3xl p-7 sm:p-9 shadow-lg space-y-6`}
+              >
                 <div>
-                  <p className="text-sm font-bold text-[#29251f]">{about.ownerName}</p>
-                  <p className="text-xs text-[#8b6f47]">Founder & Master Craftsman</p>
+                  <span className="text-[10px] uppercase font-bold tracking-widest text-[#d8bd91]">
+                    Get in touch
+                  </span>
+                  <h3 className="text-xl sm:text-2xl font-serif font-semibold text-white mt-1">
+                    {about.contactHeading || "Contact our team."}
+                  </h3>
+                  <p className="text-xs text-white/70 mt-1.5 leading-relaxed">
+                    Connect directly with our workshop consultants for measurements, material guidance, or order assistance.
+                  </p>
+                </div>
+
+                <div className="space-y-3 pt-2">
+                  {/* Phone Helpline */}
+                  {about.helpline && (
+                    <a
+                      href={`tel:${cleanPhone}`}
+                      className="flex items-center gap-3.5 p-3 rounded-2xl bg-white/5 hover:bg-white/10 border border-white/10 transition"
+                    >
+                      <div className="w-9 h-9 rounded-xl bg-emerald-500/20 text-emerald-300 flex items-center justify-center text-base">
+                        📞
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-[11px] text-white/60">Phone Helpline</p>
+                        <p className="text-sm font-semibold text-white truncate">
+                          {about.helpline}
+                        </p>
+                      </div>
+                    </a>
+                  )}
+
+                  {/* WhatsApp Direct */}
+                  {waDigits && (
+                    <a
+                      href={waLink}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex items-center gap-3.5 p-3 rounded-2xl bg-[#25D366]/10 hover:bg-[#25D366]/20 border border-[#25D366]/30 transition"
+                    >
+                      <div className="w-9 h-9 rounded-xl bg-[#25D366]/20 text-[#25D366] flex items-center justify-center text-base">
+                        💬
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className="text-[11px] text-emerald-300 font-medium">WhatsApp Support</p>
+                        <p className="text-sm font-semibold text-white">
+                          Chat with Consultant ↗
+                        </p>
+                      </div>
+                    </a>
+                  )}
+
+                  {/* Email */}
+                  {about.email && (
+                    <a
+                      href={`mailto:${about.email}`}
+                      className="flex items-center gap-3.5 p-3 rounded-2xl bg-white/5 hover:bg-white/10 border border-white/10 transition"
+                    >
+                      <div className="w-9 h-9 rounded-xl bg-blue-500/20 text-blue-300 flex items-center justify-center text-base">
+                        ✉️
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-[11px] text-white/60">Official Email</p>
+                        <p className="text-sm font-semibold text-white truncate">
+                          {about.email}
+                        </p>
+                      </div>
+                    </a>
+                  )}
+
+                  {/* Instagram */}
+                  {about.instagram && (
+                    <a
+                      href={instaLink}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex items-center gap-3.5 p-3 rounded-2xl bg-white/5 hover:bg-white/10 border border-white/10 transition"
+                    >
+                      <div className="w-9 h-9 rounded-xl bg-pink-500/20 text-pink-300 flex items-center justify-center text-base">
+                        📷
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-[11px] text-white/60">Instagram Showcase</p>
+                        <p className="text-sm font-semibold text-white truncate">
+                          @{instaHandle}
+                        </p>
+                      </div>
+                    </a>
+                  )}
+
+                  {/* Address */}
+                  {showAddress && about.address && (
+                    <div className="flex items-center gap-3.5 p-3 rounded-2xl bg-white/5 border border-white/10">
+                      <div className="w-9 h-9 rounded-xl bg-amber-500/20 text-amber-300 flex items-center justify-center text-base">
+                        📍
+                      </div>
+                      <div>
+                        <p className="text-[11px] text-white/60">Workshop & Studio</p>
+                        <p className="text-sm font-semibold text-white">
+                          {about.address}
+                        </p>
+                      </div>
+                    </div>
+                  )}
                 </div>
               </div>
             )}
           </div>
-
-          {/* Right Column: Direct Contact Card */}
-          <div className="lg:col-span-5 bg-[#29251f] text-white rounded-3xl p-7 sm:p-9 shadow-lg space-y-6">
-            <div>
-              <span className="text-[10px] uppercase font-bold tracking-widest text-[#d8bd91]">
-                Get in touch
-              </span>
-              <h3 className="text-xl sm:text-2xl font-serif font-semibold text-white mt-1">
-                {about.contactHeading || "Contact our team."}
-              </h3>
-              <p className="text-xs text-white/70 mt-1.5 leading-relaxed">
-                Connect directly with our workshop consultants for measurements, material guidance, or order assistance.
-              </p>
-            </div>
-
-            <div className="space-y-3 pt-2">
-              {/* Phone Helpline */}
-              <a
-                href={`tel:${cleanPhone}`}
-                className="flex items-center gap-3.5 p-3 rounded-2xl bg-white/5 hover:bg-white/10 border border-white/10 transition"
-              >
-                <div className="w-9 h-9 rounded-xl bg-emerald-500/20 text-emerald-300 flex items-center justify-center text-base">
-                  📞
-                </div>
-                <div className="min-w-0">
-                  <p className="text-[11px] text-white/60">Phone Helpline</p>
-                  <p className="text-sm font-semibold text-white truncate">
-                    {about.helpline || "6378575020"}
-                  </p>
-                </div>
-              </a>
-
-              {/* WhatsApp Direct */}
-              <a
-                href={waLink}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="flex items-center gap-3.5 p-3 rounded-2xl bg-[#25D366]/10 hover:bg-[#25D366]/20 border border-[#25D366]/30 transition"
-              >
-                <div className="w-9 h-9 rounded-xl bg-[#25D366]/20 text-[#25D366] flex items-center justify-center text-base">
-                  💬
-                </div>
-                <div className="min-w-0 flex-1">
-                  <p className="text-[11px] text-emerald-300 font-medium">WhatsApp Support</p>
-                  <p className="text-sm font-semibold text-white">
-                    Chat with Consultant ↗
-                  </p>
-                </div>
-              </a>
-
-              {/* Email */}
-              <a
-                href={`mailto:${about.email || "gavikafurnitech@gmail.com"}`}
-                className="flex items-center gap-3.5 p-3 rounded-2xl bg-white/5 hover:bg-white/10 border border-white/10 transition"
-              >
-                <div className="w-9 h-9 rounded-xl bg-blue-500/20 text-blue-300 flex items-center justify-center text-base">
-                  ✉️
-                </div>
-                <div className="min-w-0">
-                  <p className="text-[11px] text-white/60">Official Email</p>
-                  <p className="text-sm font-semibold text-white truncate">
-                    {about.email || "gavikafurnitech@gmail.com"}
-                  </p>
-                </div>
-              </a>
-
-              {/* Instagram */}
-              {about.instagram && (
-                <a
-                  href={instaLink}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="flex items-center gap-3.5 p-3 rounded-2xl bg-white/5 hover:bg-white/10 border border-white/10 transition"
-                >
-                  <div className="w-9 h-9 rounded-xl bg-pink-500/20 text-pink-300 flex items-center justify-center text-base">
-                    📷
-                  </div>
-                  <div className="min-w-0">
-                    <p className="text-[11px] text-white/60">Instagram Showcase</p>
-                    <p className="text-sm font-semibold text-white truncate">
-                      @{instaHandle}
-                    </p>
-                  </div>
-                </a>
-              )}
-
-              {/* Address */}
-              <div className="flex items-center gap-3.5 p-3 rounded-2xl bg-white/5 border border-white/10">
-                <div className="w-9 h-9 rounded-xl bg-amber-500/20 text-amber-300 flex items-center justify-center text-base">
-                  📍
-                </div>
-                <div>
-                  <p className="text-[11px] text-white/60">Workshop & Studio</p>
-                  <p className="text-sm font-semibold text-white">
-                    {about.address || "Rajasthan, India"}
-                  </p>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
+        </section>
+      )}
 
       {/* Philosophy Section */}
-      <section className="mx-auto max-w-7xl px-6 py-10 sm:py-14">
+      {showPhilosophy && (
+        <section className="mx-auto max-w-7xl px-6 py-10 sm:py-14">
         <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#29251f] via-[#352f28] to-[#201d18] text-white p-8 sm:p-14 border border-white/10 shadow-xl">
           <div className="relative z-10 max-w-3xl">
             <span className="text-xs uppercase font-bold tracking-widest text-[#d8bd91]">
@@ -484,10 +572,12 @@ export default function AboutPage() {
             🛋️
           </div>
         </div>
-      </section>
+        </section>
+      )}
 
       {/* Materials & Craftsmanship (3 Numbered Cards) */}
-      <section className="mx-auto max-w-7xl px-6 py-10 sm:py-14">
+      {showMaterials && (
+        <section className="mx-auto max-w-7xl px-6 py-10 sm:py-14">
         <div className="text-center max-w-2xl mx-auto mb-12">
           <span className="text-xs font-bold uppercase tracking-widest text-[#9a7748]">
             Standards & Quality
@@ -501,7 +591,9 @@ export default function AboutPage() {
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6 sm:gap-8">
-          {about.materials.map((card, idx) => (
+          {about.materials
+            .filter((card) => card.title.trim() || card.text.trim())
+            .map((card, idx) => (
             <article
               key={idx}
               className="rounded-3xl bg-white p-8 border border-[#ded5c8] shadow-xs hover:shadow-md transition-shadow flex flex-col justify-between"
@@ -525,10 +617,12 @@ export default function AboutPage() {
             </article>
           ))}
         </div>
-      </section>
+        </section>
+      )}
 
       {/* 5-Step Process Timeline ("From idea to your doorstep") */}
-      <section className="mx-auto max-w-7xl px-6 py-10 sm:py-16">
+      {showProcess && (
+        <section className="mx-auto max-w-7xl px-6 py-10 sm:py-16">
         <div className="bg-[#f0e7dc]/50 rounded-3xl p-6 sm:p-12 border border-[#ded5c8]">
           <div className="text-center max-w-2xl mx-auto mb-12">
             <span className="text-xs font-bold uppercase tracking-widest text-[#9a7748]">
@@ -602,10 +696,12 @@ export default function AboutPage() {
             ))}
           </div>
         </div>
-      </section>
+        </section>
+      )}
 
       {/* Custom Design CTA Section */}
-      <section className="mx-auto max-w-7xl px-6 py-8 sm:py-12">
+      {showCustomDesign && (
+        <section className="mx-auto max-w-7xl px-6 py-8 sm:py-12">
         <div className="rounded-3xl bg-[#29251f] text-white p-8 sm:p-14 border border-white/10 flex flex-col md:flex-row items-center justify-between gap-8 shadow-xl">
           <div className="max-w-2xl space-y-3 text-center md:text-left">
             <span className="text-xs font-bold uppercase tracking-widest text-[#d8bd91]">
@@ -639,10 +735,12 @@ export default function AboutPage() {
             </a>
           </div>
         </div>
-      </section>
+        </section>
+      )}
 
       {/* Customization & Warranty (Assurance) */}
-      <section className="mx-auto max-w-7xl px-6 py-10 sm:py-14">
+      {showAssurance && (
+        <section className="mx-auto max-w-7xl px-6 py-10 sm:py-14">
         <div className="bg-white rounded-3xl p-8 sm:p-12 border border-[#ded5c8] shadow-xs">
           <div className="max-w-3xl">
             <span className="text-xs font-bold uppercase tracking-widest text-[#9a7748]">
@@ -671,10 +769,12 @@ export default function AboutPage() {
             </div>
           </div>
         </div>
-      </section>
+        </section>
+      )}
 
       {/* Extra Dynamic Sections if any */}
-      {about.extraSections && about.extraSections.length > 0 && (
+      {about.extraSections &&
+        about.extraSections.filter((s) => !s.archived).length > 0 && (
         <section className="mx-auto max-w-7xl px-6 pb-12 space-y-6">
           {about.extraSections
             .filter((s) => !s.archived)
@@ -710,7 +810,9 @@ export default function AboutPage() {
             </div>
 
             <div>
-              <p className="font-semibold text-white">Gavika Furnitech</p>
+              <p className="font-semibold text-white">
+                {about.businessName || "Gavika Furnitech"}
+              </p>
               <p className="mt-2 text-sm leading-6 text-[#b5aba0]">
                 Custom furniture designed and crafted around your space.
               </p>
@@ -731,14 +833,18 @@ export default function AboutPage() {
 
             <div>
               <p className="font-semibold text-white">Contact</p>
-              <p className="mt-2 text-sm">{about.helpline || "6378575020"}</p>
-              <p className="mt-1 text-sm">{about.email || "gavikafurnitech@gmail.com"}</p>
-              <p className="mt-1 text-xs text-white/60">{about.address || "Rajasthan, India"}</p>
+              {about.helpline && (
+                <p className="mt-2 text-sm">{about.helpline}</p>
+              )}
+              {about.email && <p className="mt-1 text-sm">{about.email}</p>}
+              {showAddress && about.address && (
+                <p className="mt-1 text-xs text-white/60">{about.address}</p>
+              )}
             </div>
           </div>
 
           <div className="mt-10 border-t border-white/10 pt-6 text-sm text-white/50 text-center sm:text-left">
-            © 2026 Gavika Furnitech. All rights reserved.
+            © 2026 {about.businessName || "Gavika Furnitech"}. All rights reserved.
           </div>
         </div>
       </footer>

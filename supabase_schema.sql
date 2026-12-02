@@ -102,6 +102,13 @@ create table if not exists public.products (
 alter table public.products add column if not exists images text[] default '{}';
 alter table public.products add column if not exists mrp text default null;
 
+-- Site Settings Table (Stores editable About Page & Storefront configuration)
+create table if not exists public.site_settings (
+  key text primary key,
+  value jsonb not null,
+  updated_at timestamp with time zone default timezone('utc'::text, now()) not null
+);
+
 
 
 -- ==============================================================================
@@ -372,6 +379,26 @@ create policy "Allow admins to insert material_preferences"
 drop policy if exists "Allow admins to delete material_preferences" on public.material_preferences;
 create policy "Allow admins to delete material_preferences"
   on public.material_preferences for delete
+  to authenticated
+  using (exists (select 1 from public.admin_users where user_id = auth.uid()));
+
+-- Site Settings Policies (Public read, Admin write)
+alter table public.site_settings enable row level security;
+drop policy if exists "Allow everyone to read site_settings" on public.site_settings;
+create policy "Allow everyone to read site_settings"
+  on public.site_settings for select
+  to public
+  using (true);
+
+drop policy if exists "Allow admins to insert site_settings" on public.site_settings;
+create policy "Allow admins to insert site_settings"
+  on public.site_settings for insert
+  to authenticated
+  with check (exists (select 1 from public.admin_users where user_id = auth.uid()));
+
+drop policy if exists "Allow admins to update site_settings" on public.site_settings;
+create policy "Allow admins to update site_settings"
+  on public.site_settings for update
   to authenticated
   using (exists (select 1 from public.admin_users where user_id = auth.uid()));
 
