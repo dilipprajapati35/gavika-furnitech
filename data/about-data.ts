@@ -173,6 +173,96 @@ export const DEFAULT_ABOUT_DETAILS: AboutDetails = {
   extraSections: [],
 };
 
+export const ABOUT_VISIBILITY_CONTROLS: {
+  key: keyof AboutDetails["visibility"];
+  label: string;
+  description: string;
+}[] = [
+  { key: "heroTagline", label: "Hero Tagline", description: "Main headline displayed at top of About page" },
+  { key: "overview", label: "Brand Overview Card", description: "Heritage & Craft story section" },
+  { key: "owner", label: "Owner / Founder Name", description: "Founder signature inside Overview card" },
+  { key: "contacts", label: "Direct Contact Card", description: "Phone, WhatsApp, Email & Instagram box" },
+  { key: "address", label: "Workshop Address", description: "Studio location shown in Contact card" },
+  { key: "philosophy", label: "Design Philosophy", description: "Dark luxury banner highlighting values" },
+  { key: "materials", label: "Materials & Craftsmanship", description: "3-card numbered quality section" },
+  { key: "process", label: "5-Step Process Timeline", description: "Journey from idea to doorstep & workshop photos" },
+  { key: "customDesign", label: "Custom Design CTA", description: "Banner linking to Custom Furniture tool" },
+  { key: "assurance", label: "Customization & Warranty", description: "Trust & guarantee details card" },
+];
+
+/**
+ * Normalizes any partial/stored About object into a complete AboutDetails object.
+ */
+export function normalizeAboutDetails(raw: unknown): AboutDetails {
+  if (!raw || typeof raw !== "object") {
+    return {
+      ...DEFAULT_ABOUT_DETAILS,
+      visibility: { ...DEFAULT_ABOUT_DETAILS.visibility },
+      materials: DEFAULT_ABOUT_DETAILS.materials.map((m) => ({ ...m })),
+      processSteps: DEFAULT_ABOUT_DETAILS.processSteps.map((s) => ({ ...s })),
+      qualityPhotos: DEFAULT_ABOUT_DETAILS.qualityPhotos.map((q) => ({ ...q })),
+      extraSections: [],
+    };
+  }
+
+  const obj = raw as Record<string, unknown>;
+  const visObj =
+    obj.visibility && typeof obj.visibility === "object"
+      ? (obj.visibility as Record<string, boolean | undefined>)
+      : {};
+
+  return {
+    ...DEFAULT_ABOUT_DETAILS,
+    ...(obj as Partial<AboutDetails>),
+    visibility: {
+      ...DEFAULT_ABOUT_DETAILS.visibility,
+      ...visObj,
+    },
+    materials:
+      Array.isArray(obj.materials) && obj.materials.length > 0
+        ? obj.materials.map((m) => {
+            const item = (m && typeof m === "object" ? m : {}) as Record<string, unknown>;
+            return {
+              title: String(item.title ?? ""),
+              text: String(item.text ?? ""),
+            };
+          })
+        : DEFAULT_ABOUT_DETAILS.materials.map((m) => ({ ...m })),
+    processSteps:
+      Array.isArray(obj.processSteps) && obj.processSteps.length > 0
+        ? obj.processSteps.map((s) => {
+            const item = (s && typeof s === "object" ? s : {}) as Record<string, unknown>;
+            return {
+              title: String(item.title ?? ""),
+              text: String(item.text ?? ""),
+            };
+          })
+        : DEFAULT_ABOUT_DETAILS.processSteps.map((s) => ({ ...s })),
+    qualityPhotos:
+      Array.isArray(obj.qualityPhotos) && obj.qualityPhotos.length > 0
+        ? obj.qualityPhotos.map((q, idx: number) => {
+            const item = (q && typeof q === "object" ? q : {}) as Record<string, unknown>;
+            return {
+              id: String(item.id ?? ["cutting", "raw-assembly", "final-assembly", "packaging"][idx] ?? `stage-${idx + 1}`),
+              label: String(item.label ?? ""),
+              image: String(item.image ?? ""),
+            };
+          })
+        : DEFAULT_ABOUT_DETAILS.qualityPhotos.map((q) => ({ ...q })),
+    extraSections: Array.isArray(obj.extraSections)
+      ? obj.extraSections.map((sec, idx: number) => {
+          const item = (sec && typeof sec === "object" ? sec : {}) as Record<string, unknown>;
+          return {
+            id: String(item.id ?? `about-section-${idx + 1}`),
+            title: String(item.title ?? ""),
+            text: String(item.text ?? ""),
+            archived: Boolean(item.archived),
+          };
+        })
+      : [],
+  };
+}
+
 /**
  * Reads About details from localStorage or returns DEFAULT_ABOUT_DETAILS.
  */
@@ -185,26 +275,7 @@ export function getStoredAboutDetails(): AboutDetails {
       if (raw) {
         const parsed = JSON.parse(raw);
         if (parsed && typeof parsed === "object") {
-          return {
-            ...DEFAULT_ABOUT_DETAILS,
-            ...parsed,
-            visibility: {
-              ...DEFAULT_ABOUT_DETAILS.visibility,
-              ...(parsed.visibility || {}),
-            },
-            materials: Array.isArray(parsed.materials) && parsed.materials.length > 0
-              ? parsed.materials
-              : DEFAULT_ABOUT_DETAILS.materials,
-            processSteps: Array.isArray(parsed.processSteps) && parsed.processSteps.length > 0
-              ? parsed.processSteps
-              : DEFAULT_ABOUT_DETAILS.processSteps,
-            qualityPhotos: Array.isArray(parsed.qualityPhotos) && parsed.qualityPhotos.length > 0
-              ? parsed.qualityPhotos
-              : DEFAULT_ABOUT_DETAILS.qualityPhotos,
-            extraSections: Array.isArray(parsed.extraSections)
-              ? parsed.extraSections
-              : [],
-          };
+          return normalizeAboutDetails(parsed);
         }
       }
     } catch {
@@ -212,5 +283,21 @@ export function getStoredAboutDetails(): AboutDetails {
     }
   }
 
-  return DEFAULT_ABOUT_DETAILS;
+  return normalizeAboutDetails(null);
+}
+
+/**
+ * Writes About details to localStorage so open browser tabs sync immediately.
+ */
+export function saveStoredAboutDetails(details: AboutDetails): AboutDetails {
+  const normalized = normalizeAboutDetails(details);
+  if (typeof window !== "undefined") {
+    try {
+      const serialized = JSON.stringify(normalized);
+      localStorage.setItem(ABOUT_STORAGE_KEYS[0], serialized);
+    } catch {
+      // Ignore quota errors if localStorage is full
+    }
+  }
+  return normalized;
 }

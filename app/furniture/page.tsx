@@ -7,10 +7,8 @@ import {
   getNumericPrice,
 } from "@/utils/product-images";
 import {
-  getCategoryIcon,
   getCategoryOrderIndex,
   interleaveProductsByCategory,
-  STORE_CATEGORIES,
 } from "@/utils/categories";
 import { locationData } from "@/data/locations";
 import { supabase } from "@/utils/supabase/client";
@@ -19,6 +17,8 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import ProductCard from "@/components/ProductCard";
 import ProductShareModal, { ShareableProduct } from "@/components/ProductShareModal";
+import SiteFooter from "@/components/SiteFooter";
+import SiteHeader from "@/components/SiteHeader";
 
 
 type Product = {
@@ -71,8 +71,6 @@ export default function FurniturePage() {
 
   const touchCardStartRef = useRef<{ id: string; x: number; y: number } | null>(null);
   const touchModalStartRef = useRef<{ x: number; y: number } | null>(null);
-
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const [successRequestId, setSuccessRequestId] = useState("");
   const [error, setError] = useState("");
@@ -791,178 +789,55 @@ export default function FurniturePage() {
 
   return (
     <main className="min-h-screen bg-[#f8f5ef] text-[#29251f]">
-      {/* Header */}
-      <header className="sticky top-0 z-50 border-b border-[#ded5c8] bg-[#f8f5ef]/95 backdrop-blur">
-        <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-4 sm:py-5">
-          <a href="/" className="flex items-center gap-3">
-            <img
-              src="/Gavika-new-logo.png"
-              alt="Gavika Furnitech"
-              className="h-14 w-auto object-contain"
-            />
+      {/* Shared Announcement Ribbon & Header */}
+      <SiteHeader
+        activePage="furniture"
+        userId={userId}
+        isAdmin={isAdmin}
+        onSignOut={async () => {
+          await supabase.auth.signOut();
+          router.replace("/login?logged_out=true");
+        }}
+      />
 
-            <div>
-              <p className="text-xl font-semibold tracking-wide text-[#29251f]">
-                Gavika Furnitech
-              </p>
-              <p className="text-xs tracking-[0.2em] text-[#8b6f47]">
-                PREMIUM FURNITURE
+      {/* Editorial Collection Hero Banner */}
+      <section className="mx-auto max-w-7xl px-4 sm:px-6 pt-6 pb-8">
+        <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#29251f] via-[#342c24] to-[#201b16] text-white p-7 sm:p-11 border border-white/10 shadow-lg">
+          <div className="relative z-10 flex flex-col lg:flex-row lg:items-end justify-between gap-6">
+            <div className="max-w-2xl">
+              <div className="inline-flex items-center gap-2 rounded-full bg-white/10 border border-white/15 px-3.5 py-1 text-[11px] font-bold uppercase tracking-[0.22em] text-[#d8bd91] mb-4">
+                <span className="h-1.5 w-1.5 rounded-full bg-[#d8bd91]" />
+                <span>Curated Studio Catalogue</span>
+              </div>
+
+              <h1 className="font-serif text-3xl sm:text-5xl font-semibold leading-tight text-white">
+                Furniture Crafted{" "}
+                <span className="italic text-[#d8bd91] block sm:inline">
+                  For Your Space.
+                </span>
+              </h1>
+
+              <p className="mt-3.5 max-w-xl text-sm sm:text-base leading-relaxed text-[#d2c9be]">
+                Explore ready-to-order handcrafted furniture designs or customize dimensions, wood polish, and upholstery to match your home.
               </p>
             </div>
-          </a>
 
-          <nav className="hidden items-center gap-8 text-sm font-medium md:flex">
-            <a href="/" className="hover:text-[#8b6f47]">
-              Home
-            </a>
-
-            <a href="/furniture" className="text-[#8b6f47] font-semibold">
-              Furniture
-            </a>
-
-            <a href="/custom-furniture" className="hover:text-[#8b6f47]">
-              Custom Furniture
-            </a>
-
-            <a href="/about" className="hover:text-[#8b6f47]">
-              About
-            </a>
-
-            <a href="/#contact" className="hover:text-[#8b6f47]">
-              Contact
-            </a>
-
-            {userId ? (
-              <div className="flex items-center gap-3">
-                <a
-                  href={isAdmin ? "/admin/dashboard" : "/account"}
-                  className="font-semibold text-[#8b6f47] flex items-center gap-1.5 hover:text-[#5a3927] transition"
-                >
-                  <span>👤</span>
-                  <span>{isAdmin ? "Admin Dashboard" : "My Account"}</span>
-                </a>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    await supabase.auth.signOut();
-                    router.replace("/login?logged_out=true");
-                  }}
-                  className="text-xs text-gray-400 hover:text-red-600 transition"
-                >
-                  Logout
-                </button>
+            <div className="flex flex-wrap items-center gap-3 shrink-0">
+              <div className="rounded-2xl bg-white/10 border border-white/15 px-4 py-3 text-center">
+                <p className="font-serif text-xl sm:text-2xl font-bold text-[#d8bd91]">
+                  {productsList.length || "—"}
+                </p>
+                <p className="text-[11px] text-white/75">Studio Designs</p>
               </div>
-            ) : (
-              <a href="/login" className="hover:text-[#8b6f47]">
-                Login
-              </a>
-            )}
-          </nav>
-
-          <button
-            type="button"
-            onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-            className="md:hidden rounded-lg border border-[#ded5c8] px-3 py-2 text-xl"
-            aria-label="Open menu"
-          >
-            {mobileMenuOpen ? "✕" : "☰"}
-          </button>
-        </div>
-
-        {mobileMenuOpen && (
-          <div className="md:hidden border-t border-[#ded5c8] bg-[#f8f5ef] px-6 py-4">
-            <nav className="flex flex-col gap-4 text-sm font-medium">
-              <a
-                href="/"
-                onClick={() => setMobileMenuOpen(false)}
-                className="hover:text-[#8b6f47]"
-              >
-                Home
-              </a>
-
-              <a
-                href="/furniture"
-                onClick={() => setMobileMenuOpen(false)}
-                className="text-[#8b6f47] font-semibold"
-              >
-                Furniture
-              </a>
-
-              <a
+              <Link
                 href="/custom-furniture"
-                onClick={() => setMobileMenuOpen(false)}
-                className="hover:text-[#8b6f47]"
+                className="inline-flex items-center gap-2 rounded-full bg-[#d8bd91] hover:bg-white text-[#29251f] px-5 py-3 text-xs sm:text-sm font-bold transition shadow-md"
               >
-                Custom Furniture
-              </a>
-
-              <a
-                href="/about"
-                onClick={() => setMobileMenuOpen(false)}
-                className="hover:text-[#8b6f47]"
-              >
-                About
-              </a>
-
-              <a
-                href="/#contact"
-                onClick={() => setMobileMenuOpen(false)}
-                className="hover:text-[#8b6f47]"
-              >
-                Contact
-              </a>
-
-              {userId ? (
-                <div className="flex flex-col gap-2 pt-2 border-t border-[#ded5c8]">
-                  <a
-                    href={isAdmin ? "/admin/dashboard" : "/account"}
-                    onClick={() => setMobileMenuOpen(false)}
-                    className="font-semibold text-[#8b6f47]"
-                  >
-                    👤 {isAdmin ? "Admin Dashboard" : "My Account"}
-                  </a>
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      await supabase.auth.signOut();
-                      router.replace("/login?logged_out=true");
-                    }}
-                    className="text-left text-xs text-red-600 hover:underline"
-                  >
-                    Logout
-                  </button>
-                </div>
-              ) : (
-                <a
-                  href="/login"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="hover:text-[#8b6f47]"
-                >
-                  Login
-                </a>
-              )}
-            </nav>
+                <span>Request Custom Size</span>
+                <span>→</span>
+              </Link>
+            </div>
           </div>
-        )}
-      </header>
-
-      {/* Hero */}
-      <section className="mx-auto max-w-7xl px-6 pb-12 pt-6 sm:pt-8 lg:pt-10">
-        <div className="max-w-3xl">
-          <p className="mb-4 text-sm font-semibold uppercase tracking-[0.3em] text-[#9a7748]">
-            Gavika Furnitech
-          </p>
-
-          <h1 className="text-5xl font-semibold leading-tight md:text-6xl">
-            Furniture Made
-            <br />
-            <span className="text-[#8b6f47]">For Your Space.</span>
-          </h1>
-
-          <p className="mt-6 max-w-2xl text-lg leading-8 text-[#746c62]">
-            Explore our furniture collection and discover designs created for
-            modern, comfortable and beautiful spaces.
-          </p>
         </div>
       </section>
 
@@ -981,27 +856,26 @@ export default function FurniturePage() {
 
             const isSelected = selectedCategory === category;
 
-            return (
-              <button
-                key={category}
-                onClick={() => setSelectedCategory(category)}
-                className={`flex items-center gap-2 px-3.5 sm:px-5 py-2 sm:py-2.5 rounded-xl font-medium text-xs sm:text-sm transition shrink-0 whitespace-nowrap ${isSelected
-                    ? "bg-[#3d281c] text-white shadow-sm"
-                    : "bg-white text-gray-700 hover:bg-gray-100 border border-[#e7dccd]"
-                  }`}
-              >
-                <span className="text-base sm:text-lg">{getCategoryIcon(category)}</span>
-                <span>{category}</span>
-                <span
-                  className={`rounded-full px-2 py-0.5 text-[10px] sm:text-xs font-semibold ${isSelected
-                      ? "bg-[#7a5235] text-white"
-                      : "bg-[#f5efe6] text-[#7a5235]"
+              return (
+                <button
+                  key={category}
+                  onClick={() => setSelectedCategory(category)}
+                  className={`flex items-center gap-2 px-4 sm:px-5 py-2 sm:py-2.5 rounded-full font-medium text-xs sm:text-sm transition shrink-0 whitespace-nowrap cursor-pointer ${isSelected
+                      ? "bg-[#29251f] text-white shadow-sm"
+                      : "bg-white text-[#3d281c] hover:bg-[#f0e7dc] border border-[#e7dccd]"
                     }`}
                 >
-                  {count}
-                </span>
-              </button>
-            );
+                  <span>{category}</span>
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-[10px] sm:text-xs font-semibold ${isSelected
+                        ? "bg-[#7a5235] text-white"
+                        : "bg-[#f5efe6] text-[#7a5235]"
+                      }`}
+                  >
+                    {count}
+                  </span>
+                </button>
+              );
           })}
         </div>
       </section>
@@ -1013,8 +887,11 @@ export default function FurniturePage() {
           <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
             {/* Search Input */}
             <div className="relative flex-1">
-              <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-stone-400 text-sm select-none">
-                🔍
+              <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-stone-400 select-none pointer-events-none">
+                <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <circle cx="11" cy="11" r="8" />
+                  <line x1="21" y1="21" x2="16.65" y2="16.65" />
+                </svg>
               </span>
               <input
                 type="text"
@@ -1060,7 +937,17 @@ export default function FurniturePage() {
                     : "bg-[#faf7f2] hover:bg-[#f5efe6] text-[#29251f] border-[#ded5c8]"
                 }`}
               >
-                <span>⚙️</span>
+                <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <line x1="4" y1="21" x2="4" y2="14" />
+                  <line x1="4" y1="10" x2="4" y2="3" />
+                  <line x1="12" y1="21" x2="12" y2="12" />
+                  <line x1="12" y1="8" x2="12" y2="3" />
+                  <line x1="20" y1="21" x2="20" y2="16" />
+                  <line x1="20" y1="12" x2="20" y2="3" />
+                  <line x1="1" y1="14" x2="7" y2="14" />
+                  <line x1="9" y1="8" x2="15" y2="8" />
+                  <line x1="17" y1="16" x2="23" y2="16" />
+                </svg>
                 <span>Custom Range</span>
                 <span className="text-[10px] opacity-70">
                   {showCustomRange ? "▲" : "▼"}
@@ -1072,8 +959,12 @@ export default function FurniturePage() {
           {/* Row 2: Price Range Quick Filter Pills */}
           <div className="pt-2 border-t border-[#f0e6d8]">
             <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1 -mx-2 px-2 sm:mx-0 sm:px-0 sm:flex-wrap">
-              <span className="text-xs font-semibold text-[#7a5235] uppercase tracking-wider shrink-0 mr-1 flex items-center gap-1">
-                <span>🏷️</span> Price:
+              <span className="text-[11px] font-bold text-[#7a5235] uppercase tracking-[0.16em] shrink-0 mr-1 flex items-center gap-1.5">
+                <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z" />
+                  <line x1="7" y1="7" x2="7.01" y2="7" />
+                </svg>
+                <span>Budget:</span>
               </span>
 
               {pricePresets.map((preset) => {
@@ -1275,11 +1166,11 @@ export default function FurniturePage() {
       <section className="mx-auto max-w-7xl px-6 py-10 sm:py-14">
         <div className="mb-8 flex flex-col sm:flex-row sm:items-end justify-between gap-3">
           <div>
-            <p className="text-sm uppercase tracking-[0.2em] text-[#9a7748]">
+            <p className="text-xs font-bold uppercase tracking-[0.22em] text-[#9a7748]">
               Our Collection
             </p>
 
-            <h2 className="mt-2 text-3xl font-semibold">
+            <h2 className="mt-1.5 font-serif text-3xl sm:text-4xl font-semibold text-[#29251f]">
               Explore Our Designs
             </h2>
           </div>
@@ -1316,9 +1207,14 @@ export default function FurniturePage() {
             ))}
           </div>
         ) : filteredProducts.length === 0 ? (
-          <div className="py-16 text-center rounded-2xl bg-white border border-[#ded5c8] p-8 max-w-lg mx-auto shadow-xs">
-            <div className="text-4xl mb-3">🛋️</div>
-            <h3 className="text-xl font-semibold text-[#29251f]">
+          <div className="py-16 text-center rounded-3xl bg-white border border-[#ded5c8] p-8 max-w-lg mx-auto shadow-xs">
+            <div className="w-12 h-12 mx-auto mb-4 rounded-full bg-[#faf7f2] border border-[#e7dccd] flex items-center justify-center text-[#7a5235]">
+              <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                <circle cx="11" cy="11" r="8" />
+                <line x1="21" y1="21" x2="16.65" y2="16.65" />
+              </svg>
+            </div>
+            <h3 className="font-serif text-xl font-semibold text-[#29251f]">
               No designs match your filters
             </h3>
             <p className="text-sm text-[#746c62] mt-1.5 mb-5 leading-relaxed">
@@ -1335,9 +1231,9 @@ export default function FurniturePage() {
                 setShowCustomRange(false);
                 setSortBy("default");
               }}
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-semibold text-white bg-[#7a5235] hover:bg-[#5a3927] transition shadow-2xs cursor-pointer"
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full text-xs font-semibold text-white bg-[#29251f] hover:bg-[#7a5235] transition shadow-2xs cursor-pointer"
             >
-              <span>🔄</span> Reset All Filters
+              <span>Reset All Filters</span>
             </button>
           </div>
         ) : (
@@ -2156,29 +2052,10 @@ export default function FurniturePage() {
         </div>
       </section>
 
-      {/* Footer */}
-      <footer className="border-t border-[#ded6c8] bg-[#eee8de]">
-        <div className="mx-auto flex max-w-7xl flex-col gap-5 px-6 py-10 md:flex-row md:items-center md:justify-between">
-          <div className="flex items-center gap-3">
-            <img
-              src="/Gavika-new-logo.png"
-              alt="Gavika Furnitech"
-              className="h-12 w-auto object-contain"
-            />
-
-            <div>
-              <p className="font-semibold">Gavika Furnitech</p>
-              <p className="text-xs text-[#746c62]">
-                Udaipur, Rajasthan
-              </p>
-            </div>
-          </div>
-
-          <div className="text-sm text-[#746c62]">
-            © {new Date().getFullYear()} Gavika Furnitech. All rights reserved.
-          </div>
-        </div>
-      </footer>
+      {/* Shared Footer */}
+      <SiteFooter
+        hideFloatingWhatsapp={Boolean(galleryProduct || checkoutProduct || shareProduct)}
+      />
 
       {/* Product Share Modal */}
       <ProductShareModal

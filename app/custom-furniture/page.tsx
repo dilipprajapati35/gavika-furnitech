@@ -1,5 +1,7 @@
 "use client";
 export const dynamic = "force-dynamic";
+import SiteFooter from "@/components/SiteFooter";
+import SiteHeader from "@/components/SiteHeader";
 import { locationData } from "@/data/locations";
 import { products } from "@/data/products";
 import { compressImageFile } from "@/utils/image-compression";
@@ -81,7 +83,6 @@ function CustomFurnitureContent() {
 
   const [checkingUser, setCheckingUser] = useState(true);
   const [submitting, setSubmitting] = useState(false);
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
 
   const [successRequestId, setSuccessRequestId] = useState("");
@@ -478,162 +479,17 @@ function CustomFurnitureContent() {
   }
 
   return (
-
     <main className="min-h-screen bg-[#f5efe6]">
-      {/* NAVBAR */}
-      <header className="sticky top-0 z-50 border-b border-[#ded5c8] bg-[#f8f5ef]/95 backdrop-blur">
-        <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-5">
-          <a href="/" className="flex items-center gap-3">
-            <img
-              src="/Gavika-new-logo.png"
-              alt="Gavika Furnitech"
-              className="h-14 w-auto object-contain"
-            />
-
-            <div>
-              <p className="text-xl font-semibold tracking-wide text-[#29251f]">
-                Gavika Furnitech
-              </p>
-              <p className="text-xs tracking-[0.2em] text-[#8b6f47]">
-                PREMIUM FURNITURE
-              </p>
-            </div>
-          </a>
-
-          <nav className="hidden items-center gap-8 text-sm font-medium md:flex">
-            <a href="/" className="hover:text-[#8b6f47]">
-              Home
-            </a>
-
-            <a href="/furniture" className="hover:text-[#8b6f47]">
-              Furniture
-            </a>
-
-            <a href="/custom-furniture" className="text-[#8b6f47] font-semibold">
-              Custom Furniture
-            </a>
-
-            <a href="/about" className="hover:text-[#8b6f47]">
-              About
-            </a>
-
-            <a href="/#contact" className="hover:text-[#8b6f47]">
-              Contact
-            </a>
-
-            {userId ? (
-              <div className="flex items-center gap-3">
-                <a
-                  href={isAdmin ? "/admin/dashboard" : "/account"}
-                  className="font-semibold text-[#8b6f47] flex items-center gap-1.5 hover:text-[#5a3927] transition"
-                >
-                  <span>👤</span>
-                  <span>{isAdmin ? "Admin Dashboard" : "My Account"}</span>
-                </a>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    await supabase.auth.signOut();
-                    router.replace("/login");
-                  }}
-                  className="text-xs text-gray-400 hover:text-red-600 transition"
-                >
-                  Logout
-                </button>
-              </div>
-            ) : (
-              <a href="/login" className="hover:text-[#8b6f47]">
-                Login
-              </a>
-            )}
-          </nav>
-
-          <button
-            type="button"
-            onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-            className="md:hidden rounded-lg border border-[#ded5c8] px-3 py-2 text-xl"
-            aria-label="Open menu"
-          >
-            {mobileMenuOpen ? "✕" : "☰"}
-          </button>
-        </div>
-
-        {mobileMenuOpen && (
-          <div className="md:hidden border-t border-[#ded5c8] bg-[#f8f5ef] px-6 py-4">
-            <nav className="flex flex-col gap-4 text-sm font-medium">
-              <a
-                href="/"
-                onClick={() => setMobileMenuOpen(false)}
-                className="hover:text-[#8b6f47]"
-              >
-                Home
-              </a>
-
-              <a
-                href="/furniture"
-                onClick={() => setMobileMenuOpen(false)}
-                className="hover:text-[#8b6f47]"
-              >
-                Furniture
-              </a>
-
-              <a
-                href="/custom-furniture"
-                onClick={() => setMobileMenuOpen(false)}
-                className="text-[#8b6f47] font-semibold"
-              >
-                Custom Furniture
-              </a>
-
-              <a
-                href="/about"
-                onClick={() => setMobileMenuOpen(false)}
-                className="hover:text-[#8b6f47]"
-              >
-                About
-              </a>
-
-              <a
-                href="/#contact"
-                onClick={() => setMobileMenuOpen(false)}
-                className="hover:text-[#8b6f47]"
-              >
-                Contact
-              </a>
-
-              {userId ? (
-                <div className="flex flex-col gap-2 pt-2 border-t border-[#ded5c8]">
-                  <a
-                    href={isAdmin ? "/admin/dashboard" : "/account"}
-                    onClick={() => setMobileMenuOpen(false)}
-                    className="font-semibold text-[#8b6f47]"
-                  >
-                    👤 {isAdmin ? "Admin Dashboard" : "My Account"}
-                  </a>
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      await supabase.auth.signOut();
-                      router.replace("/login");
-                    }}
-                    className="text-left text-xs text-red-600 hover:underline"
-                  >
-                    Logout
-                  </button>
-                </div>
-              ) : (
-                <a
-                  href="/login"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="hover:text-[#8b6f47]"
-                >
-                  Login
-                </a>
-              )}
-            </nav>
-          </div>
-        )}
-      </header>
+      {/* SHARED ANNOUNCEMENT BAR & NAVBAR */}
+      <SiteHeader
+        activePage="custom"
+        userId={userId}
+        isAdmin={isAdmin}
+        onSignOut={async () => {
+          await supabase.auth.signOut();
+          router.replace("/login");
+        }}
+      />
       {selectedProduct && (
         <div className="max-w-4xl mx-auto px-4 sm:px-6 pt-6 sm:pt-8">
           <div className="rounded-2xl border border-[#ded5c8] bg-[#f8f5ef] p-4 sm:p-5 shadow-sm">
@@ -1316,6 +1172,8 @@ function CustomFurnitureContent() {
           </div>
         </form>
       </section>
+
+      <SiteFooter />
     </main>
   );
 }

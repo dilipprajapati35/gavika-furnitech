@@ -1,6 +1,7 @@
 "use client";
 
 import { getCategoryIcon, getCategoryOrderIndex } from "@/utils/categories";
+import AdminAboutEditor from "@/components/AdminAboutEditor";
 import ProductShareModal, { ShareableProduct } from "@/components/ProductShareModal";
 import {
   compressImageFile,
@@ -477,7 +478,7 @@ export default function AdminDashboard() {
   const router = useRouter();
 
   const [activeTab, setActiveTab] = useState<
-    "requests" | "orders" | "options" | "products" | "users"
+    "requests" | "orders" | "options" | "products" | "users" | "about"
   >("requests");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [adminCategoryFilter, setAdminCategoryFilter] = useState("All");
@@ -980,6 +981,20 @@ export default function AdminDashboard() {
       setAuthVerified(true);
       setCurrentUserId(session.user.id);
       setCurrentUserEmail(session.user.email || "");
+
+      if (typeof window !== "undefined") {
+        const tabParam = new URLSearchParams(window.location.search).get("tab");
+        if (
+          tabParam === "about" ||
+          tabParam === "orders" ||
+          tabParam === "products" ||
+          tabParam === "options" ||
+          tabParam === "users" ||
+          tabParam === "requests"
+        ) {
+          setActiveTab(tabParam);
+        }
+      }
 
       const [requestsResult, quotationsResult] = await Promise.all([
         supabase
@@ -3209,6 +3224,16 @@ export default function AdminDashboard() {
               {usersList.length}
             </span>
           </button>
+
+          <button
+            onClick={() => setActiveTab("about")}
+            className={`px-3.5 sm:px-5 py-2 sm:py-2.5 rounded-xl font-medium text-xs sm:text-sm transition shrink-0 whitespace-nowrap ${activeTab === "about"
+              ? "bg-[#3d281c] text-white shadow-sm"
+              : "bg-white text-gray-700 hover:bg-gray-100 border border-[#e7dccd]"
+              }`}
+          >
+            📝 About Page
+          </button>
         </div>
 
         {activeTab === "products" ? (
@@ -4862,6 +4887,8 @@ export default function AdminDashboard() {
               })()}
             </div>
           </div>
+        ) : activeTab === "about" ? (
+          <AdminAboutEditor />
         ) : (
           /* Customer Requests Tab Content */
           <>
