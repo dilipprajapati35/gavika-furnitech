@@ -3,52 +3,90 @@ import {
   DEFAULT_ABOUT_DETAILS,
   normalizeAboutDetails,
 } from "@/data/about-data";
-import { getServiceClient } from "@/utils/supabase/client";
+import {
+  createEphemeralClient,
+  getAuthenticatedClient,
+  getServiceClient,
+} from "@/utils/supabase/client";
 
 const ABOUT_STORAGE_BUCKET = "gavika-project-files";
 const ABOUT_STORAGE_PATH = "site-config/about-details.json";
 
 export const dynamic = "force-dynamic";
 
+async function readAboutFromClient(client: ReturnType<typeof createEphemeralClient>) {
+  // 1. Try primary database table `site_settings`
+  const { data: row, error: dbErr } = await client
+    .from("site_settings")
+    .select("value")
+    .eq("key", "about_details")
+    .maybeSingle();
+
+  if (!dbErr && row?.value) {
+    return {
+      details: normalizeAboutDetails(row.value),
+      source: "database" as const,
+    };
+  }
+
+  // 2. Fallback to public Storage JSON file (`site-config/about-details.json`)
+  const { data: fileBlob, error: storageErr } = await client.storage
+    .from(ABOUT_STORAGE_BUCKET)
+    .download(ABOUT_STORAGE_PATH);
+
+  if (!storageErr && fileBlob) {
+    try {
+      const text = await fileBlob.text();
+      const parsed = JSON.parse(text);
+      return {
+        details: normalizeAboutDetails(parsed),
+        source: "storage" as const,
+      };
+    } catch {
+      // Ignore corrupt JSON
+    }
+  }
+
+  return null;
+}
+
 export async function GET() {
   try {
-    const supabase = getServiceClient();
-
-    // 1. Try primary database table `site_settings`
-    const { data: row, error: dbErr } = await supabase
-      .from("site_settings")
-      .select("value")
-      .eq("key", "about_details")
-      .maybeSingle();
-
-    if (!dbErr && row?.value) {
-      return NextResponse.json(
-        {
-          details: normalizeAboutDetails(row.value),
-          source: "database",
-        },
-        { headers: { "Cache-Control": "no-store, max-age=0" } }
-      );
+    // Try service client first (if configured cleanly on server), otherwise public client
+    const serviceResult = await readAboutFromClient(getServiceClient());
+    if (serviceResult) {
+      return NextResponse.json(serviceResult, {
+        headers: { "Cache-Control": "no-store, max-age=0" },
+      });
     }
 
-    // 2. Fallback to public Storage JSON file (`site-config/about-details.json`)
-    const { data: fileBlob, error: storageErr } = await supabase.storage
-      .from(ABOUT_STORAGE_BUCKET)
-      .download(ABOUT_STORAGE_PATH);
+    const publicClient = createEphemeralClient();
+    const publicResult = await readAboutFromClient(publicClient);
+    if (publicResult) {
+      return NextResponse.json(publicResult, {
+        headers: { "Cache-Control": "no-store, max-age=0" },
+      });
+    }
 
-    if (!storageErr && fileBlob) {
-      try {
-        const text = await fileBlob.text();
-        const parsed = JSON.parse(text);
-        return NextResponse.json(
-          {
-            details: normalizeAboutDetails(parsed),
-            source: "storage",
-          },
-          { headers: { "Cache-Control": "no-store, max-age=0" } }
-        );
-      } catch {
-        // Ignore corrupt JSON and fall back to defaults
+    // 3. Direct public Storage URL fallback
+    const { data: urlData } = publicClient.storage
+      .from(ABOUT_STORAGE_BUCKET)
+      .getPublicUrl(ABOUT_STORAGE_PATH);
+    if (urlData?.publicUrl) {
+      const storageRes = await fetch(`${urlData.publicUrl}?t=${Date.now()}`, {
+        cache: "no-store",
+      }).catch(() => null);
+      if (storageRes?.ok) {
+        const parsed = await storageRes.json().catch(() => null);
+        if (parsed) {
+          return NextResponse.json(
+            {
+              details: normalizeAboutDetails(parsed),
+              source: "storage",
+            },
+            { headers: { "Cache-Control": "no-store, max-age=0" } }
+          );
+        }
       }
     }
 
@@ -85,25 +123,54 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const supabase = getServiceClient();
-    const {
+    // Verify user token using public client first (guaranteed valid env key on Vercel),
+    // falling back to service client if needed.
+    const publicAuthClient = createEphemeralClient();
+    let {
       data: { user },
       error: authError,
-    } = await supabase.auth.getUser(token);
+    } = await publicAuthClient.auth.getUser(token);
+
+    if (authError || !user) {
+      const serviceAuth = await getServiceClient().auth.getUser(token);
+      user = serviceAuth.data.user;
+      authError = serviceAuth.error;
+    }
 
     if (authError || !user) {
       return NextResponse.json(
-        { error: "Invalid or expired session. Please log in again." },
+        {
+          error:
+            authError?.message &&
+            !authError.message.toLowerCase().includes("invalid jwt")
+              ? `Session verification failed: ${authError.message}`
+              : "Invalid or expired session. Please log in again.",
+        },
         { status: 401 }
       );
     }
 
+    // Prefer user-scoped authenticated client (works cleanly with RLS even without SERVICE_ROLE_KEY),
+    // and fall back to service client if available.
+    const userClient = getAuthenticatedClient(token);
+    const serviceClient = getServiceClient();
+
     // Verify user is an authorized admin
-    const { data: adminRow, error: adminErr } = await supabase
+    let { data: adminRow, error: adminErr } = await userClient
       .from("admin_users")
       .select("user_id")
       .eq("user_id", user.id)
       .maybeSingle();
+
+    if ((adminErr || !adminRow) && process.env.SUPABASE_SERVICE_ROLE_KEY) {
+      const svcCheck = await serviceClient
+        .from("admin_users")
+        .select("user_id")
+        .eq("user_id", user.id)
+        .maybeSingle();
+      adminRow = svcCheck.data;
+      adminErr = svcCheck.error;
+    }
 
     if (adminErr || !adminRow) {
       return NextResponse.json(
@@ -125,39 +192,51 @@ export async function POST(req: NextRequest) {
     const persistedTo: string[] = [];
     const errors: string[] = [];
 
-    // 1. Try saving to `site_settings` table
-    const { error: dbErr } = await supabase.from("site_settings").upsert(
-      {
-        key: "about_details",
-        value: normalized,
-        updated_at: new Date().toISOString(),
-      },
-      { onConflict: "key" }
-    );
+    // 1. Try saving to `site_settings` table (try service client first if valid, then user client)
+    const dbClients = process.env.SUPABASE_SERVICE_ROLE_KEY
+      ? [serviceClient, userClient]
+      : [userClient];
 
-    if (!dbErr) {
-      persistedTo.push("database");
-    } else {
-      errors.push(`DB: ${dbErr.message}`);
+    let dbSaved = false;
+    for (const client of dbClients) {
+      const { error: dbErr } = await client.from("site_settings").upsert(
+        {
+          key: "about_details",
+          value: normalized,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: "key" }
+      );
+      if (!dbErr) {
+        dbSaved = true;
+        persistedTo.push("database");
+        break;
+      } else {
+        errors.push(`DB: ${dbErr.message}`);
+      }
     }
 
     // 2. Always mirror to Supabase Storage JSON for zero-migration resilience
     const jsonBuffer = Buffer.from(JSON.stringify(normalized, null, 2), "utf-8");
-    const { error: storageErr } = await supabase.storage
-      .from(ABOUT_STORAGE_BUCKET)
-      .upload(ABOUT_STORAGE_PATH, jsonBuffer, {
-        contentType: "application/json",
-        upsert: true,
-        cacheControl: "0",
-      });
-
-    if (!storageErr) {
-      persistedTo.push("storage");
-    } else {
-      errors.push(`Storage: ${storageErr.message}`);
+    let storageSaved = false;
+    for (const client of dbClients) {
+      const { error: storageErr } = await client.storage
+        .from(ABOUT_STORAGE_BUCKET)
+        .upload(ABOUT_STORAGE_PATH, jsonBuffer, {
+          contentType: "application/json",
+          upsert: true,
+          cacheControl: "0",
+        });
+      if (!storageErr) {
+        storageSaved = true;
+        persistedTo.push("storage");
+        break;
+      } else {
+        errors.push(`Storage: ${storageErr.message}`);
+      }
     }
 
-    if (persistedTo.length === 0) {
+    if (!dbSaved && !storageSaved) {
       return NextResponse.json(
         {
           error:
