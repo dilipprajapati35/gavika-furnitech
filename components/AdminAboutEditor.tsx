@@ -90,22 +90,42 @@ export default function AdminAboutEditor() {
       const normalized = saveStoredAboutDetails(nextDetails);
 
       try {
-        const {
+        let {
           data: { session },
         } = await supabase.auth.getSession();
+
+        // Proactively refresh if token is missing or within 60s of expiry
+        const expiresAtMs = session?.expires_at ? session.expires_at * 1000 : 0;
+        if (!session?.access_token || (expiresAtMs > 0 && expiresAtMs < Date.now() + 60_000)) {
+          const { data: refreshed } = await supabase.auth.refreshSession();
+          if (refreshed?.session) {
+            session = refreshed.session;
+          }
+        }
 
         if (!session?.access_token) {
           throw new Error("Admin session expired. Please refresh and sign in again.");
         }
 
-        const res = await fetch("/api/about", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${session.access_token}`,
-          },
-          body: JSON.stringify({ details: normalized }),
-        });
+        const sendSaveRequest = (token: string) =>
+          fetch("/api/about", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({ details: normalized }),
+          });
+
+        let res = await sendSaveRequest(session.access_token);
+
+        // Retry once with a freshly refreshed session if server returned 401
+        if (res.status === 401) {
+          const { data: refreshed } = await supabase.auth.refreshSession();
+          if (refreshed?.session?.access_token) {
+            res = await sendSaveRequest(refreshed.session.access_token);
+          }
+        }
 
         const result = await res.json();
         if (!res.ok) {
